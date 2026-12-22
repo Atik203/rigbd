@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
 
+import "../env";
 import { getIntentProvider, mockExtractIntent } from "./provider";
 
 interface Scenario {

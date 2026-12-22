@@ -128,6 +128,10 @@ class OpenAiProvider implements IntentProvider {
       ]),
       { role: "user", content: text },
     ];
+    // Newer chat models (gpt-5+/gpt-6/o-series) reject `max_tokens` and fixed
+    // `temperature`; use the modern token param and only send temperature on
+    // models that support it.
+    const isModernFamily = /^(gpt-5|gpt-6|o\d)/i.test(this.model);
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
@@ -135,10 +139,10 @@ class OpenAiProvider implements IntentProvider {
         model: this.model,
         messages,
         response_format: { type: "json_object" },
-        temperature: 0,
-        max_tokens: 500,
+        max_completion_tokens: 800,
+        ...(isModernFamily ? {} : { temperature: 0 }),
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(30000),
     });
     if (!res.ok) {
       throw new Error(`OpenAI request failed (${res.status}): ${await res.text()}`);
@@ -156,9 +160,9 @@ class OpenAiProvider implements IntentProvider {
 export function getIntentProvider(): IntentProvider {
   const mode = process.env.LLM_PROVIDER ?? "auto";
   if (mode === "mock") return new MockProvider();
-  if (mode === "openai") return new OpenAiProvider(process.env.OPENAI_MODEL ?? "gpt-4o-mini");
+  if (mode === "openai") return new OpenAiProvider(process.env.OPENAI_MODEL ?? "gpt-6-luna");
   return process.env.OPENAI_API_KEY
-    ? new OpenAiProvider(process.env.OPENAI_MODEL ?? "gpt-4o-mini")
+    ? new OpenAiProvider(process.env.OPENAI_MODEL ?? "gpt-6-luna")
     : new MockProvider();
 }
 

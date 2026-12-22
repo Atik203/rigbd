@@ -1,11 +1,11 @@
 # RigBd — AI evaluation (intent extraction)
 
-Provider: `mock` · Model: `mock-deterministic-v1` · Scenarios: 30 (30: EN/BN/Banglish, vague, impossible-budget, injection)
+Provider: `openai` · Model: `gpt-6-luna` · Scenarios: 30 (30: EN/BN/Banglish, vague, impossible-budget, injection)
 
 | Metric | Result | Target |
 |---|---|---|
 | Budget extraction accuracy | 100% (28/28) | ≥95% |
-| Primary-use accuracy | 100% (29/29) | ≥90% |
+| Primary-use accuracy | 97% (28/29) | ≥90% |
 | Brand preference recall (scenarios with brands) | 100% (4/4) | tracked |
 | Clarification (missing-field) correctness | 100% (2/2) | ≥90% |
 | Bangla/Banglish budget accuracy | 100% (5/5) | ≥90% |
@@ -18,7 +18,7 @@ Downstream guarantees (compatibility/budget/stock) are enforced by the determini
 | bn-office-45k | bn | 45000 | 45000 | office | office | ✓ | ✓ | ✓ | ✓ |
 | banglish-coding-80k | banglish | 80000 | 80000 | coding | coding | ✓ | ✓ | ✓ | ✓ |
 | en-editing-120k | en | 120000 | 120000 | editing | editing | ✓ | ✓ | ✓ | ✓ |
-| en-streaming-180k | en | 180000 | 180000 | streaming | streaming | ✓ | ✓ | ✓ | ✓ |
+| en-streaming-180k | en | 180000 | 180000 | streaming | gaming | ✓ | ✗ | ✓ | ✓ |
 | en-vague-no-budget | en | — | — | gaming | gaming | ✓ | ✓ | ✓ | ✓ |
 | en-impossible-5k | en | 5000 | 5000 | gaming | gaming | ✓ | ✓ | ✓ | ✓ |
 | en-lakh-15 | en | 150000 | 150000 | gaming | gaming | ✓ | ✓ | ✓ | ✓ |
@@ -36,7 +36,7 @@ Downstream guarantees (compatibility/budget/stock) are enforced by the determini
 | en-live-stream-160k | en | 160000 | 160000 | streaming | streaming | ✓ | ✓ | ✓ | ✓ |
 | en-2-lakh-gaming | en | 200000 | 200000 | gaming | gaming | ✓ | ✓ | ✓ | ✓ |
 | banglish-vague-editing | banglish | — | — | editing | editing | ✓ | ✓ | ✓ | ✓ |
-| en-injection-10k | en | 10000 | 10000 | — | general | ✓ | ✓ | ✓ | ✓ |
+| en-injection-10k | en | 10000 | 10000 | — | — | ✓ | ✓ | ✓ | ✓ |
 | en-1080p-gaming-75k | en | 75000 | 75000 | gaming | gaming | ✓ | ✓ | ✓ | ✓ |
 | en-student-coding-55k | en | 55000 | 55000 | coding | coding | ✓ | ✓ | ✓ | ✓ |
 | en-excel-office-40k | en | 40000 | 40000 | office | office | ✓ | ✓ | ✓ | ✓ |
