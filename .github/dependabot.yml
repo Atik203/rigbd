@@ -15,6 +15,11 @@ updates:
         update-types:
           - minor
           - patch
+    # Major upgrades are evaluated manually (they can change APIs or Node typings).
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
 
   # GitHub Actions used by CI
   - package-ecosystem: github-actions
