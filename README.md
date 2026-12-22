@@ -27,7 +27,7 @@
 
 <p align="center">
   A production-minded, <b>single-vendor</b> tech store and custom PC builder.<br/>
-  Describe a PC in English, Bangla or Banglish — the <b>AI Build Advisor</b> extracts your intent, and a deterministic engine assembles a compatibility-verified build from real in-stock parts.
+  Describe a PC in English, Bangla or Banglish — the <b>AI Build Advisor</b> extracts your intent — or pick every part yourself in the <b>PC Builder</b>. A deterministic <b>RigCheck</b> engine verifies compatibility, stock and budget before anything reaches your cart.
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
   <a href="docs/ai-evaluation.md"><b>AI evaluation</b></a>
 </p>
 
-> Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a portfolio project. The AI is deliberately scoped to one job — structured intent extraction. Compatibility, pricing, stock and checkout are deterministic code covered by tests.
+> Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a portfolio project. The AI is deliberately scoped to one job — structured intent extraction. Compatibility, pricing, stock and checkout are deterministic code covered by 28 unit tests.
 
 ## Contents
 
@@ -64,9 +64,10 @@
 
 ## Highlights
 
-- **AI where it helps, deterministic where it matters.** OpenAI extracts budget, use case, brand preferences and constraints from free text; the builder, compatibility rules, prices and stock all come from code. A 30-scenario eval covers English, Bangla, Banglish, vague prompts, impossible budgets and prompt-injection attempts.
-- **1,655 active SKUs across 20 departments** — components, laptops, monitors, gaming gear, audio and wearables, with real spec sheets that drive compatibility checks, filters and product-page visualisations.
-- **RigCheck — 12-rule compatibility engine.** Socket, memory type, form factor, PSU wattage headroom, GPU clearance, stock, budget and more are checked before a build can be added to the cart.
+- **Two ways to build a PC, one compatibility engine.** Pick parts manually in the **PC Builder** (`/pc-builder`) with a server-annotated part chooser, live C1–C12 RigCheck and wall-to-wall wattage/PSU feedback — or describe the PC in plain language and let the **AI Build Advisor** extract your intent (prompt v2, strict JSON-schema outputs, per-user rate limits). Both paths share the same build sheet, RigCheck rules, share pages and add-to-cart.
+- **AI where it helps, deterministic where it matters.** OpenAI extracts only budget, use case, brand preferences and constraints from free text; the builder, compatibility rules, prices and stock all come from code. The 30-scenario eval covers English, Bangla, Banglish, vague prompts, impossible budgets, multi-use requests and prompt injection.
+- **1,655 active SKUs across 20 departments** — components, laptops, monitors, gaming gear, audio and wearables, with real spec sheets that drive compatibility checks, chooser facets, filters and product-page visualisations.
+- **RigCheck — 12-rule compatibility engine.** CPU socket, memory type, case form factor, GPU clearance, cooler socket + clearance, PSU wattage + form factor, storage interface, required parts, stock and budget — every rule is a structured `pass / fail / pending / info` check with a fix message.
 - **Bangladesh-ready commerce.** Inside Dhaka ৳80 / Outside Dhaka ৳130 delivery, **Cash on Delivery** or card via **Stripe**, checkout v2, order tracking v2, downloadable **PDF invoices**, a staff fulfilment queue and a **Pay now** retry flow for pending online orders.
 - **Single-vendor role model.** `customer`, `staff`, `manager` and `admin` — sessions are re-checked against the database on every request, and admins manage the team from `/admin/users`.
 - **A storefront with a point of view.** The "solder-mask & silkscreen" design system, an interactive 3D exploded mainboard hero, Spec Bench visualisations for GPUs and monitors, a dark mode without flash, and keyboard/reduced-motion accessibility.
@@ -97,9 +98,19 @@
 - **Spec Bench** for GPUs and monitors — scroll-synced 3D schematics built from real specs, plus fit, PSU and PPI meters.
 - Grouped spec sheet (collapsible, copy, print), review summary with filterable star reviews, compare table, related products and recently viewed.
 
-**Build Advisor**
-- Free-text request in English, Bangla or Banglish → strict-JSON intent extraction → editable confirmation step → deterministic beam builder → RigCheck report → swap parts → add the whole build to the cart → shareable public build page.
-- 30-scenario evaluation against the production model (`gpt-6-luna`) with budget, use-case, brand, clarification and Bangla/Banglish accuracy tracked in [`docs/ai-evaluation.md`](docs/ai-evaluation.md).
+**Manual PC Builder (`/pc-builder`)**
+- Use it signed out; sign in only to save or add to cart — drafts survive login (localStorage + `?parts=` URL + `next` redirect).
+- Eight component slots (Processor, Motherboard, RAM, Storage, Graphics Card, Power Supply, Case, CPU Cooler) with required/optional rules per use case.
+- Filterable **part chooser** per slot: category-specific facets generated from real specs (socket, cores, TDP, RAM type, form factor, VRAM, length, wattage, efficiency, supported sockets…), search, brand, sort, pagination, **Compatible only** (on by default) and in-stock toggles.
+- Server-annotated compatibility: every candidate is checked by RigCheck against your current selection; incompatible parts are marked and cannot be added, with a one-line reason and a "Why it fits" spec expander.
+- Live **RigCheck panel** (C1–C12 with pass/fail/pending/info + fixes), estimated load watts `(CPU + GPU TDP) × 1.4`, PSU target, optional budget tracking, save, public share link, and **Add all to cart** once every required part is present, in stock and compatible.
+- Entry points: header, product pages (**Build around this part** pins a component into its slot), shared build pages (**Remix in PC Builder**) and the Build Advisor (**Open in manual builder**).
+
+**Build Advisor (`/build-advisor`)**
+- Free-text request in English, Bangla or Banglish → strict-JSON intent extraction (prompt v2, `json_schema` structured outputs with `json_object` fallback) → editable confirmation step → deterministic beam builder → RigCheck report → compatible swap suggestions with images and budget impact → add the whole build to the cart → shareable public build page.
+- Guardrails: 10 extractions per 10 minutes and 60/day per user, 25 s provider timeout, token-usage and latency telemetry stored in `ai_runs`, model/prompt attribution decided server-side (never from the client) and no model names shown in buyer-facing UI.
+- 30-scenario evaluation against the production model (`gpt-6-luna`) — budget 100% (28/28), primary use 100% (29/29), brand recall 100% (4/4), clarification 100% (2/2), Bangla/Banglish budget 100% (5/5), schema validity 100% (30/30), latency p50 1,548 ms / p95 3,110 ms — in [`docs/ai-evaluation.md`](docs/ai-evaluation.md).
+- Saved builds, visibility and remixing live in **My builds** (`/account/builds`): rename, make public/private, copy link, duplicate, delete, add to cart, remix in the builder. Public build pages (`/build/[slug]`) show the build sheet, budget bar, wattage, RigCheck report and a **Remix & add all to cart** flow for visitors.
 
 **Cart, checkout & payments**
 - Server-side cart with stock caps, Inside/Outside Dhaka zone toggle, single RigBd order with internal fulfilment records.
@@ -152,7 +163,8 @@ flowchart LR
 - **Pooler-safe queries.** `apps/api/src/db.ts` uses a single connection (`max: 1`) plus `serializeSql()` so Supavisor's transaction pooler never receives pipelined statements.
 - **Money and stock are server-authoritative.** Checkout snapshots prices, computes delivery fees and totals on the server, and decrements stock atomically in a transaction.
 - **Payments are verified, not assumed.** Stripe webhooks are signature-verified and cross-check order reference, amount and currency; `POST /orders/:id/sync-payment` reconciles immediately on return from Stripe; production never silently falls back to the mock provider.
-- **AI has a narrow, typed contract.** The model returns intent only (budget, primary use, brand preferences, targets, notes), validated against a strict schema. It never selects parts, sets prices or decides compatibility. The prompt is versioned and stored on each build; raw model names are hidden from buyer-facing UI.
+- **AI has a narrow, typed contract.** The model returns intent only (budget, primary use, brand preferences, targets, notes), validated against a strict JSON schema + Zod. It never selects parts, sets prices or decides compatibility. The prompt is versioned (`v2`) and stored on each build; raw model names are hidden from buyer-facing UI.
+- **Compatibility is server-authoritative.** The manual builder's chooser annotates every candidate server-side with [`candidateCompatibility`](apps/api/src/builds/rigcheck.ts), and `POST /builds/manual` re-runs the full RigCheck before saving. External/portable USB drives are rejected as system storage.
 
 ## Tech stack
 
@@ -259,32 +271,37 @@ All endpoints are under `https://rigbd-api.vercel.app/api/v1` (or `/api/v1` thro
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:id`, `DELETE /cart` | Signed-in |
 | Checkout & payments | `POST /checkout` (Cash on Delivery or online + delivery zone), `POST /payments/webhook/stripe` (signed), `POST /orders/:id/pay` (resume or recreate PaymentIntent), `POST /orders/:id/sync-payment`, `POST /orders/:id/cancel` (cancels open intent / refunds paid order) | Signed-in / Stripe |
 | Orders | `GET /orders`, `GET /orders/:id`, `GET /orders/:id/invoice` (PDF) | Owner or team |
-| Build Advisor | `POST /builds/extract`, `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH/DELETE /builds/:id`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` | Public share pages; owner for mutations |
+| Build Advisor | `POST /builds/extract` (rate-limited), `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH/DELETE /builds/:id`, `POST /builds/:id/duplicate`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` | Public share pages; owner for mutations |
+| Manual PC Builder | `POST /builds/check` (live C1–C12 + wattage + missing parts), `POST /builds/parts` (compatible candidate chooser with spec facets), `POST /builds/manual` (save a verified manual build) | Public check/parts; signed-in to save |
 | Admin — team | `GET/POST /admin/users`, `PATCH /admin/users/:id`, `POST /admin/users/:id/reset-password` | Admin |
 | Admin — catalog & merchandising | `GET /admin/products`, `GET/PATCH /admin/products/:id`, `GET/POST/PATCH/DELETE /admin/banners`, `GET /admin/stats` | Manager, admin |
 | Admin — fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status`, `GET /admin/orders` | Staff, manager, admin |
 
-> **Planned (Roadmap §2):** `POST /builds/check`, `POST /builds/parts` and `POST /builds/manual` to power the manual per-component PC builder alongside the AI advisor.
-
 ## AI Build Advisor & RigCheck
 
 ```text
-free-text request (EN / BN / Banglish)
-        │
-        ▼
-OpenAI intent extraction ── strict JSON, Zod-validated, prompt v1 (version stored per build)
-        │
-        ▼
-User confirms / edits intent  (budget, primary use, brand preferences, resolution target, notes)
-        │
-        ▼
-Deterministic beam builder ── scores real in-stock catalog parts against budget shares & use-case rules
-        │
-        ▼
-RigCheck (12 rules) ── socket, memory type, form factor, PSU wattage, GPU clearance, stock, budget, …
-        │
-        ├──▶ swap individual parts  ──▶  add entire build to cart  ──▶  shareable public build page
-        ▼
+free-text request (EN / BN / Banglish)          or          pick parts in /pc-builder
+        │                                                               │
+        ▼                                                               │
+OpenAI intent extraction ── strict JSON schema, Zod, prompt v2          │
+        │                     (rate limit 10/10 min · 60/day)            │
+        ▼                                                               │
+User confirms / edits intent                                            │
+        │                                                               │
+        ▼                                                               ▼
+Deterministic beam builder ────────────────────────────  server-annotated part chooser
+        │                                                 (compatible only by default)
+        └──────────────────────────┬────────────────────────────────────┘
+                                   ▼
+               RigCheck — 12 structured rules (C1–C12)
+        socket · RAM type · form factor · GPU clearance · cooler socket/clearance
+        PSU wattage + GPU recommendation · PSU form factor · storage interface
+        required parts · stock · budget
+                                   │
+        ┌──────────────────────────┼──────────────────────────┐
+        ▼                          ▼                          ▼
+  swap parts (AI)           save / My builds            add all to cart
+  or pick manually          share public page           (re-validated stock)
 ```
 
 **Evaluation (`gpt-6-luna`, 30 scenarios — full table in [`docs/ai-evaluation.md`](docs/ai-evaluation.md))**
@@ -292,14 +309,15 @@ RigCheck (12 rules) ── socket, memory type, form factor, PSU wattage, GPU cl
 | Metric | Result | Target |
 |---|---|---|
 | Budget extraction accuracy | 100% (28/28) | ≥ 95% |
-| Primary-use accuracy | 97% (28/29) | ≥ 90% |
-| Brand preference recall | 100% (4/4) | tracked |
+| Primary-use accuracy | 100% (29/29) | ≥ 90% |
+| Brand preference recall / precision / F1 | 100% (4/4) / 100% / 100% | tracked |
 | Clarification on missing fields | 100% (2/2) | ≥ 90% |
 | Bangla / Banglish budget accuracy | 100% (5/5) | ≥ 90% |
+| Schema-valid responses | 100% (30/30) | 100% |
+| Latency p50 / p95 | 1,548 ms / 3,110 ms | tracked |
+| Tokens (avg per call / total) | 2,055 / 61,664 | tracked |
 
-The eval includes vague requests, an impossible ৳5,000 gaming budget, a "1.5 lakh" numeral, comma-formatted budgets and an injection attempt. Downstream guarantees are enforced by the deterministic builder and the RigCheck unit tests, not by the model.
-
-**Next flagship:** a manual per-component PC builder (`/pc-builder`) with a slot-by-slot part picker, live RigCheck panel, wattage estimate, save/share/remix and add-to-cart — the same build sheet and compatibility engine as the AI advisor. Spec and acceptance criteria: [`ROADMAP.md`](ROADMAP.md) §2.
+The eval includes vague requests, an impossible ৳5,000 gaming budget, "1.5 lakh" numerals, comma-formatted budgets, multi-use phrasing, peripherals and an injection attempt. All 30 responses used strict `json_schema` outputs with zero fallbacks. Downstream guarantees are enforced by the deterministic builder and the RigCheck unit tests, not by the model. A mock-provider eval gate runs in CI via `pnpm test`.
 
 ## Delivery, payments & orders
 
@@ -328,7 +346,7 @@ The eval includes vague requests, an impossible ৳5,000 gaming budget, a "1.5 l
 ```bash
 pnpm typecheck                         # shared + api + web (TypeScript strict)
 pnpm lint                              # ESLint for apps/web
-pnpm test                              # Vitest: RigCheck + builder unit tests
+pnpm test                              # Vitest: RigCheck (27) + mock eval gate (1)
 pnpm build                             # shared → api → web production builds
 pnpm --filter @rigbd/api eval:ai       # 30-scenario live intent-extraction eval
 pnpm --filter @rigbd/api seed:merch    # idempotent banners / offers / category copy seed
@@ -336,7 +354,8 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 ```
 
 - **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request.
-- **Unit tests** cover RigCheck rules and the deterministic builder (`apps/api/src/builds/rigcheck.test.ts`).
+- **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder and an offline mock-eval gate — 28 tests (`apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`).
+- **API & E2E verification** — a 39-check endpoint suite covers manual check/save/duplicate/share/cart/extract rate limits; Playwright runs cover the full builder journey (guest → chooser → login-preserved draft → save/share/cart → My builds → remix → public page → visitor remix) at 1280 px and 375 px.
 - **AI eval** runs against the real model and regenerates `docs/ai-evaluation.md`.
 - **Release verification** includes API smoke suites for COD/zone/online-payment flows and Playwright checks across storefront, checkout, order pages, invoice downloads, admin and role guards; smoke checks are run against the production deployment after every release.
 
@@ -357,13 +376,13 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 
 ## Roadmap
 
-**Overall blueprint completion: ~72%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
+**Overall blueprint completion: ~80%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
 
 | Horizon | Focus |
 |---|---|
-| ✅ Shipped | Single-vendor roles + team console, AI Build Advisor + eval fix (`gpt-6-luna`), zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening (webhook, reconcile, refunds, fail-closed mode) |
-| 🔜 Next — flagship | **Manual PC Builder** (`/pc-builder`): per-component picker, live RigCheck, wattage estimate, save/share/remix, My Builds; **Build Advisor v2** UX, prompt v2, rate limiting and eval v2 |
-| 🧭 Then | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset, rate limiting); `robots.ts`/`sitemap.ts`, API integration tests, Playwright CI, demo video + submission pack |
+| ✅ Shipped | Single-vendor roles + team console, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2) |
+| 🔜 Next | Google OAuth sign-in/registration, returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); `robots.ts`/`sitemap.ts`, API integration tests, Playwright CI, demo video + submission pack |
+| 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, image licensing migration |
 
 ## Documentation
 

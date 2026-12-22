@@ -13,7 +13,7 @@
 | 🔁 | **Superseded / retired** — original plan intentionally changed (note explains) |
 | 🧭 | **Planned** — scoped in [ROADMAP.md](../ROADMAP.md), not started |
 
-> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~72% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices). Full gap list, priorities and the flagship Manual PC Builder plan: **[ROADMAP.md](../ROADMAP.md)**.
+> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~80% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices, **Manual PC Builder + AI Build Advisor v2**). Full gap list, priorities and the remaining roadmap: **[ROADMAP.md](../ROADMAP.md)**.
 >
 > **Scope correction (23 Dec 2026):** RigBd is a **single-vendor** e-commerce store, not a multi-vendor marketplace. There are no external sellers/shops. Every "seller" item below is marked 🔁 retired and converted to internal RigBd team roles (`customer`, `staff`, `manager`, `admin`).
 
@@ -75,7 +75,7 @@ Registration creates a **Customer**. Team accounts are created by an Admin from 
 | **Order tracking** — past orders + current delivery status | **Orders v2** (filter tabs, thumbnails, COD/payment badges, invoice links) and **Order detail v2** (step timeline, courier/tracking card, COD collect info, Pay now panel, cancel confirm, Buy again, PDF invoice); staff fulfilment queue with valid transitions, tracking-required shipping, cancel/restock, COD auto-paid on delivery; live Socket.IO updates ⛔ (short polling only for pending online payment) | ✅ core / 🟡 events |
 | **Product management** — add/update/remove products, manage stock | Admin product moderation (approve/reject, set offer) + offers/banners CRUD; product edit form, spec-template-driven fields, stock bulk edit, image uploads ⛔ (seller product CRUD retired with seller role) | 🟡 |
 | **Messaging service** — real-time buyer ↔ support | `conversations`, `messages`, `message_reads` tables exist (unused); no routes, Socket.IO or UI; API is serverless so realtime needs polling/SSE or a long-lived host | ⛔ |
-| **Headline feature** | **Build Advisor (scoped AI) + RigCheck** — shipped pipeline; real-model eval run; **Manual PC Builder ⛔**; details in §4 | 🟡 |
+| **Headline feature** | **AI Build Advisor v2 + Manual PC Builder + RigCheck** — both build paths share the same 12-rule engine, save/share/remix and add-to-cart; real-model eval 30/30; details in §4 | ✅ |
 
 ---
 
@@ -95,7 +95,7 @@ Build Advisor lives in the **Components & PC Builder** department of the tech sh
 | 4 | **Deterministic builder** (SQL + rules) assembles the candidate pool from live in-stock, active, approved products and selects a complete build within budget, scoring by use-case fit, preferences, rating/price | ✅ (rating/resolution scoring partial) |
 | 5 | **RigCheck** re-validates the result (required categories → compatibility rules → stock → budget). Infeasible budget returns the closest feasible build with an explicit warning — never a silent overspend | ✅ |
 | 6 | UI shows the build as spec cards: total vs budget gauge, per-part reason, RigCheck badge, warnings, deterministic **swap suggestions** (compatible in-stock alternatives with price delta) | ✅ (swap list text-only) |
-| 7 | Customer tweaks parts → saves build → **shareable public link** (`/build/[slug]`) → **Add entire build to cart** → checkout. Saved builds list UI & manual builder | 🟡 / ⛔ |
+| 7 | Customer tweaks parts / remixes a build → saves build (`source=ai|guided|manual`) → **shareable public link** (`/build/[slug]`) → **Add entire build to cart** → checkout. Saved builds list at `/account/builds` ✅; manual builder at `/pc-builder` ✅ | ✅ |
 
 ### 4.2 Pipeline
 
@@ -183,16 +183,16 @@ AI only **understands the request**; deterministic code **selects the parts and 
 | Downstream guarantees (compatibility, budget, stock) | 100% by construction — deterministic builder + RigCheck tests | ✅ by construction (rule tests partial) |
 | Latency p50 / p95, avg tokens | tracked | ⛔ not yet reported |
 
-**Prompt iteration log:** every version, the change made, why, and its measured effect — recorded in `docs/ai-evaluation.md` and summarized in `docs/PROMPTS.md`. Currently **v1 only**; v2 (multi-use phrasing, budget sanity bounds, avoid-brands, structured outputs) and per-model comparison are in ROADMAP §2.5.
+**Prompt iteration log:** every version, the change made, why, and its measured effect — recorded in `docs/ai-evaluation.md` and summarized in `docs/PROMPTS.md`. **v2 is live** (multi-use phrasing, budget sanity bounds, avoid-brands, peripherals handling, Bangla/Banglish currency variants, injection resistance, strict `json_schema` outputs). v2 eval: 30/30 across budget, primary use, brands and clarification, 100% schema-valid, p50 1,548 ms / p95 3,110 ms.
 
-### 4.7 Manual PC Builder — scope extension (🧭 planned, 23 Dec 2026)
+### 4.7 Manual PC Builder — shipped 23 Dec 2026
 
 Owner request: Build Advisor needs major improvement and **users must be able to choose parts manually** like StarTech's PC Builder.
 
 - Reference UX (observed at `startech.com.bd/tool/pc_builder`): required/optional component slots, per-component chooser with category-specific filters (socket, generation, cores, price…), "Add" per product, sticky bar with estimated wattage, total, item count, Add to Cart / Save / Print.
-- RigBd target: public **`/pc-builder`** with 8 component slots, filterable part chooser, **"Compatible with current build" filter**, live **RigCheck checklist** (C1–C12 pass/fail/pending), estimated wattage/PSU headroom, save/share/remix, add-all-to-cart, and "Convert to manual builder" from any AI build.
-- Backend: structured `checkBuildDetailed`, `POST /builds/check`, `POST /builds/parts`, `POST /builds/manual`, `builds.source` column, visibility/stock re-validation on add-to-cart.
-- Full UX, API shapes, data changes and acceptance criteria: **[ROADMAP.md §2](../ROADMAP.md#2-flagship-manual-pc-builder--build-advisor-v2)**.
+- **Shipped:** public **`/pc-builder`** with 8 component slots, server-annotated part chooser (category spec facets, search, brand, sort, pagination, compatible-only default, blocked reasons, "Why it fits"), live **RigCheck checklist** (C1–C12 pass/fail/pending/info), estimated load watts + PSU target, optional budget gauge, draft persistence (localStorage + `?parts=` URL) that survives sign-in, Save → `source=manual`, public share page with copy link, My builds (`/account/builds`), Remix in builder, Add all to cart, PDP "Build around this part" pin and "Open in manual builder" handoff from the AI advisor.
+- Backend: `checkBuildDetailed` + `candidateCompatibility` + `describePart` in `rigcheck.ts`, `POST /builds/check`, `POST /builds/parts`, `POST /builds/manual`, `POST /builds/:id/duplicate`, hardened add-to-cart, `builds.source` and `ai_runs.user_id` columns, external/portable USB drives rejected as system storage.
+- Full UX, API shapes, data changes and acceptance criteria: **[ROADMAP.md §2](../ROADMAP.md#2-flagship-manual-pc-builder--build-advisor-v2)**; status block records what shipped.
 
 ---
 
@@ -288,7 +288,7 @@ rigbd/
 | TanStack Query · react-hook-form · sonner | Not installed; custom `apiClient`, React state, inline notices | 🔁 |
 | OpenAI via official `openai` SDK | Raw `fetch` to `/v1/chat/completions`; `gpt-6-luna` compatible (`max_completion_tokens`, no fixed temperature for modern models) | 🔁 ✅ |
 | API + WS on Render/Railway | API runs as Vercel serverless function (`apps/api/vercel.json`, `api/index.ts`, region `sin1`, `maxDuration 30`); DB on Supabase | 🔁 |
-| Vitest + Supertest + Playwright in repo | Vitest only (7 RigCheck tests); Playwright scripts used ad hoc outside repo | 🟡 |
+| Vitest + Supertest + Playwright in repo | Vitest: 28 unit tests (27 RigCheck/builder + mock eval gate) in repo; API endpoint suite (39 checks) and Playwright E2E (46 checks) run locally but are not committed to CI yet | 🟡 |
 | GitHub Actions CI | `ci.yml`: install → typecheck → web lint → unit tests → build on push/PR (`main` + `production`), concurrency cancel | ✅ core / 🟡 no eval/E2E |
 
 ---
@@ -335,7 +335,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Catalog | `GET /categories`, `GET /products` (q, category, brand, minPrice, maxPrice, minRating, inStock, deal, sort, page), `GET /products/:slug`, `POST /products/:id/reviews`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home` ✅ · `GET /products/:id/compatible` ⛔ · standalone reviews list ⛔ | 🟡 |
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:id`, `DELETE /cart/items/:id`, `DELETE /cart` ✅ · `POST /cart/add-build` 🔁 now `POST /builds/:id/add-to-cart` | ✅ |
 | Orders & payment | `POST /checkout` (cash on delivery or online, zone fee ৳80/৳130), `POST /payments/webhook/stripe` (signed + amount/ref/currency verified), `POST /payments/mock/confirm` (blocked for COD), `GET /orders`, `GET /orders/:id`, `POST /orders/:id/sync-payment`, `POST /orders/:id/pay` (resume/reuse PaymentIntent), `GET /orders/:id/invoice` (PDF), `POST /orders/:id/cancel` (real Stripe refund + open-intent cancel) ✅ · returns/refund API ⛔ | ✅ core / 🟡 returns |
-| Build Advisor | `POST /builds/extract` (AI), `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH /builds/:id`, `DELETE /builds/:id`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` ✅ · `POST /builds/check`, `/builds/parts`, `/builds/manual` 🧭 | 🟡 |
+| Build Advisor + Manual builder | `POST /builds/extract` (AI, rate-limited 10/10 min + 60/day), `POST /builds`, `POST /builds/check`, `POST /builds/parts`, `POST /builds/manual`, `GET /me/builds`, `GET /builds/:slug`, `PATCH /builds/:id`, `DELETE /builds/:id`, `POST /builds/:id/duplicate`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` ✅ · prompt v2 + strict `json_schema` + token telemetry ✅ | ✅ |
 | Team / fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status` ✅ (staff/manager/admin) · `GET/PATCH /admin/sellers`, `seller/*` 🔁 removed/retired | ✅ basic |
 | Admin | `GET/POST/PATCH /admin/users` + reset-password ✅ (admin) · `GET /admin/products`, `GET/PATCH /admin/products/:id` ✅ (admin/manager) · CRUD `/admin/banners` ✅ · `GET /admin/stats` ✅ · `GET /admin/orders` ✅ (team) · categories CRUD ⛔ · conversations/support ⛔ · reviews moderation ⛔ | 🟡 |
 | Chat | `GET/POST /conversations`, `GET /conversations/:id/messages`; Socket.IO events `chat:*`, `order:status` | ⛔ |
@@ -447,7 +447,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 
 ## 16. Implementation Status Snapshot — 23 Dec 2026
 
-**Weighted completion:** ~70% of blueprint scope (including redesign/admin extras). Verified live: storefront v2, catalog, PDP + Spec Bench, cart (fixed), checkout/Stripe/mock, orders, admin console, team roles, Build Advisor, real-model eval, single-vendor migration.
+**Weighted completion:** ~80% of blueprint scope (including redesign/admin extras). Verified live: storefront v2, catalog, PDP + Spec Bench, cart, checkout/Stripe/mock, orders, admin console, team roles, single-vendor migration, **Manual PC Builder + AI Build Advisor v2** (API 39/39, Playwright 46/46, real eval 30/30 strict schema).
 
 | Area | % | Basis |
 |---|---:|---|
@@ -458,12 +458,13 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Orders & fulfilment | 88% | Orders list + detail v2, step timeline, COD collect info, PDF invoice, buy again, cancel confirm; staff fulfilment with transitions + restock + COD auto-paid; dated events/pagination pending |
 | Team roles & operations | 68% | Roles, DB-checked auth, Team & roles UI/API, fulfilment queue; no audit log, permissions map, legacy seller schema cleanup |
 | Admin console | 70% | Dashboard/banners/offers/products/orders/users; no categories, reviews, support inbox, AI runs |
-| Build Advisor (AI) | 75% | Scoped extraction (`gpt-6-luna`), guided form, deterministic builder, RigCheck, swaps, share, real eval; prompt v2/guardrails/My Builds UI pending |
-| Manual PC Builder | 0% | Planned in ROADMAP §2 |
+| Build Advisor (AI) | 92% | Scoped extraction (`gpt-6-luna`), prompt v2 + strict JSON schema, rate limits + telemetry, guided form, deterministic builder, RigCheck summary, image-rich swaps with budget impact, manual-builder handoff, My builds; learned ranker post-course |
+| Manual PC Builder | 90% | `/pc-builder` with server-annotated chooser, spec facets, compatible-only, live C1–C12 RigCheck, wattage/PSU, budget gauge, drafts preserved across login, save/share/remix, public build page v2, add-to-cart; optional peripheral slots pending |
+| Google OAuth | 0% | Planned next (sign-in + registration) |
 | Chat / realtime | 5% | Tables only |
-| Storefront redesign / UI | 88% | v2 system + 3D; legacy checkout/orders/auth/advisor pages |
-| Testing & CI | 35% | Typecheck/lint/build/7 unit tests; no API integration/E2E/eval gate |
+| Storefront redesign / UI | 92% | v2 system + 3D on home/catalog/PDP/cart/checkout/orders/build pages; login/register still legacy (Google OAuth polish next) |
+| Testing & CI | 55% | Typecheck/lint/build/28 unit tests + mock eval gate (CI); local API suite 39 checks + Playwright 46 checks; committed integration/E2E in CI still pending |
 | Deployment | 90% | Web + API live on Vercel, Supabase migrations synced; region tuning, observability pending |
 | Docs & deliverables | 45% | README, PROMPTS, blueprint with status, real eval; ARCHITECTURE/DEMO_SCRIPT/DATA_SOURCES/slides/video/portfolio pack missing |
 
-**Next steps in priority order:** (1) deploy/verify zone delivery + COD + orders/invoice release; (2) Manual PC Builder + Build Advisor v2 (ROADMAP §2); (3) remaining commerce polish (returns/RMA, staff partial refunds, 3DS states); (4) RBAC audit + admin depth; (5) QA/SEO/docs/submission pack.
+**Next steps in priority order:** (1) Google OAuth sign-in/registration (`/api/v1/auth/google/*`, login/register buttons, Vercel env); (2) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (3) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (4) QA/SEO/docs/submission pack (`robots.ts`/`sitemap.ts`, committed integration/E2E, demo video).

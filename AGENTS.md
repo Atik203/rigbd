@@ -7,11 +7,13 @@
 
 ## Mission
 
-RigBd is a single-vendor tech shop (Next.js + Express + Supabase) whose flagship
-feature is a PC **Build Advisor**: free-text request → OpenAI extracts structured
-intent (the *only* AI step) → user confirms → deterministic builder + RigCheck
-compatibility engine selects verified parts → cart/checkout. Full plan:
-`docs/PROJECT_BLUEPRINT.md` (read the relevant section, not the whole file).
+RigBd is a single-vendor tech shop (Next.js + Express + Supabase) with two ways
+to build a PC: the **Manual PC Builder** (`/pc-builder`, pick parts slot by slot)
+and the AI **Build Advisor** (`/build-advisor`, free-text request → OpenAI
+extracts structured intent — the *only* AI step → user confirms → deterministic
+builder + RigCheck compatibility engine) → save/share/remix → cart/checkout.
+Full plan: `docs/PROJECT_BLUEPRINT.md` (read the relevant section, not the whole
+file); remaining work: `ROADMAP.md`.
 
 ## Current state (2026-12-23)
 
@@ -21,14 +23,30 @@ compatibility engine selects verified parts → cart/checkout. Full plan:
   accounts, change roles, reset passwords and deactivate accounts. Auth reloads
   role + `is_active` from the DB on every request. Legacy `sellers` rows remain
   as hidden internal inventory groups (cleanup in ROADMAP).
+- **Manual PC Builder + Build Advisor v2 shipped (23 Dec 2026):** `/pc-builder`
+  (8 slots, server-annotated chooser with spec facets, live C1–C12 RigCheck,
+  wattage/PSU target, budget gauge, drafts in localStorage + `?parts=`, login
+  preservation, save/share/remix, add-all-to-cart, `?pin=` from PDPs),
+  `/account/builds` (My builds), public `/build/[slug]` v2 (visitor "Remix & add
+  all to cart"), `POST /builds/check|parts|manual`, `POST /builds/:id/duplicate`,
+  prompt v2 + strict `json_schema` outputs + per-user extract rate limits
+  (10/10 min, 60/day) + token telemetry, eval v2 (30/30, 100% budget/use/schema,
+  100% strict JSON schema, p50 1,548 ms). 28 unit tests; API suite 39/39 and
+  Playwright E2E 46/46 verified locally. Migration
+  `20261223160000_builder_v2.sql` (`builds.source`, `pinned_product_id`,
+  `ai_runs.user_id`). `checkBuildDetailed` in `rigcheck.ts` is the single source
+  of truth; `validateBuild` wraps it; external/portable USB drives are rejected
+  as system storage.
 - **Full plan + status:** `docs/PROJECT_BLUEPRINT.md` uses status icons
-  (✅ 🟡 ⛔ 🔁 🧭); **ROADMAP.md** holds everything remaining, led by the
-  StarTech-style **Manual PC Builder** and Build Advisor v2.
-- **Phases 0–3 done + live** (private repo `Atik203/rigbd`, CI green): monorepo
-  + Supabase migrations, identity/catalog (1,655 active SKUs of 1,660 imported),
-  commerce (cart/checkout/Stripe + mock payments/orders), Build Advisor
-  (OpenAI intent extraction on `gpt-6-luna` + deterministic RigCheck builder;
-  real-model eval 30 scenarios in `docs/ai-evaluation.md`).
+  (✅ 🟡 ⛔ 🔁 🧭) and a ~80% scorecard; **ROADMAP.md** holds everything remaining
+  (next: Google OAuth, returns/RMA + partial refunds, order events, admin depth,
+  robots/sitemap, committed integration/E2E, submission pack).
+- **Phases 0–3 done + live** (repo `Atik203/rigbd`, CI green — typecheck, lint,
+  tests, build; README with banner/badges/screenshots): monorepo + Supabase
+  migrations, identity/catalog (1,655 active SKUs of 1,660 imported), commerce
+  (cart, zone delivery ৳80/৳130, Cash on Delivery + Stripe, checkout v2, orders
+  v2 + PDF invoices), Build Advisor + Manual PC Builder, real-model eval in
+  `docs/ai-evaluation.md`.
 - **Storefront redesign v2 shipped** and live at https://rigbd-web.vercel.app/:
   chrome header with category mega menu + scoped search suggestions + cart badge
   + mobile drawer; merchandised home page with admin-managed hero/promo banners
@@ -42,9 +60,9 @@ compatibility engine selects verified parts → cart/checkout. Full plan:
   5 seeded launch banners + 12 launch offers (`seed:merch`) + demo manager/staff (`seed:team`).
 - **Deploy**: Vercel projects `rigbd-web` + `rigbd-api` deploy production from
   the `production` branch (`main` kept in sync).
-- **Next (ROADMAP.md):** Manual PC Builder (`/pc-builder` + `check`/`parts`/
-  `manual` APIs + live RigCheck checklist), Build Advisor v2, checkout/order/
-  invoice redesign, RBAC audit log + ops depth, robots/sitemap, tests, docs pack.
+- **Next (ROADMAP.md):** Google OAuth sign-in/registration, returns/RMA + staff
+  partial refunds, dated order events, checkout idempotency/3DS, RBAC audit log
+  + ops depth, robots/sitemap, committed integration/E2E tests, docs pack.
 - Seed catalog v3: **1,660 SKUs, zero missing required specs**
   (`research/raw/seed_catalog_v3.json`; summary `research/SEED_CATALOG_V3.md`).
   Research pool (2,323 products) stays in `research/raw/full_pool.json` (gitignored).
@@ -222,7 +240,21 @@ scripts/research/    Python research collectors/curators (not app runtime)
   visible focus) before calling a page done.
 - Auth: `GET /api/v1/auth/session` → `{user|null}` always 200 (use for UI state);
   `/auth/me` is the 401-returning strict check. Client helper `getSession()` in
-  `lib/api.ts`.
+  `lib/api.ts`. Don't gate action buttons on the initial session probe — let the
+  API return 401 and show the sign-in prompt (advisors/builders do this).
+- Builder engine: `apps/api/src/builds/rigcheck.ts` exposes `checkBuildDetailed`
+  (C1–C12 with pass/fail/pending/info + wattage/PSU), `candidateCompatibility`
+  (chooser annotations vs. current selection), `describePart`, `validateBuild`
+  (compat wrapper). `/builds/parts` filters with a safe per-category spec
+  allowlist (`PART_FILTER_FIELDS` in routes.ts) and annotates in memory.
+  `/builds/manual` re-validates and stores `source='manual'` without an
+  `ai_runs` row. Model/prompt attribution for AI builds comes from an owned
+  `extractId` (never client-supplied model fields).
+- AI provider: `apps/api/src/ai/provider.ts` uses prompt v2, strict
+  `json_schema` with `json_object` fallback, 25 s timeout, token usage; extract
+  route enforces 10/10 min + 60/day per user via `ai_runs.user_id`. Eval:
+  `pnpm --filter @rigbd/api eval:ai` (real provider) writes `docs/ai-evaluation.md`
+  and gates on ≥90% budget + 100% schema; mock gate runs in `pnpm test`.
 - Builder scoring (`apps/api/src/builds/builder.ts`): per-use-category budget
   shares (`SHARES_GPU`/`SHARES_NO_GPU`), quality tiers (GPU tier map, iGPU
   heuristic for no-GPU builds, NVMe>SSD>HDD, efficiency tiers), soft brand

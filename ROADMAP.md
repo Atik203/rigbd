@@ -12,38 +12,41 @@ Companion docs: [Blueprint with status icons](docs/PROJECT_BLUEPRINT.md) · [Arc
 
 ## 1. Where we are now
 
-RigBd is live at **https://rigbd-web.vercel.app/** with the storefront redesign v2, Spec Bench 3D (GPU/monitor), admin merchandising console and Build Advisor. On 23 Dec 2026 the store was corrected to **single-vendor** (no external sellers), roles were changed to `customer / staff / manager / admin`, and Stripe confirmation was made immediate.
+RigBd is live at **https://rigbd-web.vercel.app/** with the storefront redesign v2, Spec Bench 3D (GPU/monitor), admin merchandising console, **AI Build Advisor v2** and the **Manual PC Builder** (`/pc-builder`). On 23 Dec 2026 the store was corrected to **single-vendor** (no external sellers), roles were changed to `customer / staff / manager / admin`, Stripe confirmation was made immediate, and the flagship builder shipped.
 
 | Area | Status | Done now | Main gap |
 |---|---|---|---|
-| Storefront v2 (home, catalog, PDP, header, footer) | 🟡 ~90% | v2 design system, mega menu, search suggestions, interactive PDP, Spec Bench 3D | Search is `ILIKE`; no `robots.txt`/`sitemap.xml`; 403 hotlink images |
-| Cart | ✅ ~96% | Server cart, qty/stock caps, live badge, Inside/Outside Dhaka zone toggle (৳80 / ৳130), Cash on Delivery info, single-vendor copy | Remove has no undo; out-of-stock line edge cases |
+| Storefront v2 (home, catalog, PDP, header, footer) | 🟡 ~90% | v2 design system, mega menu, search suggestions, interactive PDP, Spec Bench 3D, **PC Builder** in header/mega menu/PDP | Search is `ILIKE`; no `robots.txt`/`sitemap.xml`; 403 hotlink images |
+| Cart | ✅ ~96% | Server cart, qty/stock caps, live badge, Inside/Outside Dhaka zone toggle (৳80 / ৳130), Cash on Delivery info, single-vendor copy, **Add all to cart** from AI + manual builds (re-validated stock) | Remove has no undo; out-of-stock line edge cases |
 | Checkout & payment | ✅ ~92% | Stripe PaymentIntent + signed webhook, mock provider, atomic stock, instant reconcile, **checkout v2** (accessible form, saved/new address, zone fee, COD or card), **Pay now retry** for unpaid orders, real Stripe refund + PaymentIntent cancel on customer cancel | 3DS explicit state, checkout idempotency, returns/RMA, partial refunds on staff cancel |
 | Orders & fulfilment | ✅ ~88% | **v2 orders list & detail** (step timeline, tracking, COD collect-on-delivery, success/placed states, cancel confirm, buy again), **PDF invoice download**, staff fulfilment queue with valid transitions + cancel/restock + COD auto-paid on delivery | Dated status events, pagination/filters, packing slip print, partial refunds |
 | Roles & team | 🟡 ~65% | `customer/staff/manager/admin`, DB-checked auth on every request, `/admin/users` create/role/reset/deactivate, seeded staff/manager | No audit log, no granular permission map, no self-service password reset |
 | Admin console | 🟡 ~70% | Dashboard, banners CRUD, offers, product moderation, orders & fulfilment, team & roles | No categories/spec templates, reviews moderation, support inbox, AI runs, analytics |
-| Build Advisor (AI) | 🟡 ~75% | Scoped AI extraction (now `gpt-6-luna`), guided form, deterministic builder + RigCheck, swaps, share, add-all-to-cart; real-model eval run (30 scenarios) | No Manual PC Builder, no live part checker, no My Builds, no rate limit, prompt v1 only |
-| Manual PC Builder (StarTech-style) | ⛔ 0% | — | **Flagship gap — see §2** |
-| AI evaluation & guardrails | 🟡 ~55% | 30 scenarios, real `gpt-6-luna` run: budget 100% (28/28), use 97% (28/29), Bangla/Banglish 100% (5/5) | No latency/tokens/cost metrics, no v2 prompt, no CI gate, no rate limit |
+| Build Advisor (AI) | ✅ ~92% | **v2**: prompt v2, strict `json_schema` outputs + fallback, per-user rate limits (10/10 min, 60/day), token/latency logging, admin-safe attribution, image-rich swap suggestions with budget impact, honest warnings/RigCheck badges, **Open in manual builder** | Learned ranker / v3 prompt (post-course); optional streaming |
+| Manual PC Builder (StarTech-style) | ✅ ~90% | **Live at `/pc-builder`**: public draft, 8 slots, server-annotated chooser with spec facets/search/sort/pagination, compatible-only default + blocked reasons, live C1–C12 RigCheck panel, wattage/PSU target, budget gauge, save/share/copy link/remix, My builds, add-all-to-cart, PDP pin + advisor handoff, 375/1280 verified | Optional peripherals slots (`Monitor`, keyboard…) not included yet; drag-and-drop reorder N/A |
+| AI evaluation & guardrails | ✅ ~85% | 30 scenarios, real `gpt-6-luna` run: budget 100% (28/28), use 100% (29/29), brand P/R/F1 100%, clarify 100%, BN 100%, schema 100%, latency p50 1,548 ms / p95 3,110 ms, tokens 2,055 avg; mock eval gate in CI; rate limits + timeout | Cost-per-scenario table and v1→v2 comparison kept light; no human-labelled brand dataset |
 | Messaging / realtime | ⛔ ~5% | Tables exist (`conversations`, `messages`, `message_reads`) | No API, no UI, no realtime transport (API runs on Vercel serverless) |
-| Testing & CI | 🟡 ~35% | Typecheck, lint, build, 7 RigCheck unit tests; CI green | No API integration tests, no E2E, CI doesn't run lint/eval |
-| Docs & deliverables | 🟡 ~45% | README, blueprint, PROMPTS, real eval, this roadmap | ARCHITECTURE.md, DEMO_SCRIPT.md, DATA_SOURCES.md, slides, video, portfolio pack |
+| Testing & CI | 🟡 ~55% | Typecheck, lint, build, **28 unit tests** (27 RigCheck/builder + mock eval gate); API endpoint suite (39 checks) + Playwright E2E (46 checks) run locally; CI runs lint + tests | No API integration tests in CI, no committed Playwright suite, no E2E job |
+| Docs & deliverables | 🟡 ~50% | README (banner, badges, screenshots, API/roles/architecture), blueprint, PROMPTS, real eval v2, this roadmap | ARCHITECTURE.md, DEMO_SCRIPT.md, DATA_SOURCES.md, slides, video, portfolio pack |
 | Images & licensing | 🟡 ~20% | Branded fallback on 403/404 | 1,610 products hotlink external images, 0 in Supabase Storage, 45 missing |
 
-**Overall:** roughly **70%** of the original blueprint + redesign extras is done and live; the biggest missing verticals are the **Manual PC Builder**, **ops/admin depth**, **checkout/order polish**, **messaging**, **real QA coverage** and **submission deliverables**.
+**Overall:** roughly **80%** of the original blueprint + redesign extras is done and live; the biggest missing verticals are now **ops/admin depth**, **checkout/order polish (returns, events)**, **messaging**, **committed QA coverage** and **submission deliverables**.
 
 ### Verified on 23 Dec 2026
 
-- `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, API tests (7/7), `pnpm build` pass.
+- `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm test` (28/28), `pnpm build` pass.
 - Production smoke: home, catalog (+ filters), GPU/monitor/laptop PDPs, 404s, Build Advisor, login/register, cart→checkout, admin console, seller/staff fulfilment, auth redirects and API probes all return expected status.
 - Verified 23 Dec: real Stripe PaymentIntent created/cancelled locally, **Pay now** reuses the open intent, cancelled orders never show "Confirming payment" and cannot be paid, COD checkout (৳80 inside / ৳130 outside) runs placed → confirmed → packed → shipped (tracking required) → out for delivery → delivered with auto-paid, and invoice PDFs download for both COD and online orders.
-- Known production misses at audit time: `robots.txt` and `sitemap.xml` return 404; Stripe confirm→"Paid" lag addressed (immediate reconcile + short polling); production model env corrected to `gpt-6-luna`.
-- Real-model AI evaluation (`gpt-6-luna`, 30 scenarios): written to [docs/ai-evaluation.md](docs/ai-evaluation.md).
-- Single-vendor role migration applied to hosted DB: `seller` → `staff`; manager/staff demo accounts seeded; DB-checked auth rejects deactivated accounts immediately.
+- Verified 23 Dec (later): **Manual PC Builder + Build Advisor v2** — API suite 39/39 (chooser filters, compatible-only, server annotations, check totals/wattage, save, share, duplicate, add-to-cart, extract rate limit, server-side model attribution, swap-options), Playwright E2E 46/46 (guest builds a full PC, incompatible boards blocked, draft survives reload + login, save/public/copy link/add to cart, My builds rename/duplicate/remix, public page + visitor remix, private build hidden from guests, advisor extraction → build → swap → manual handoff, PDP “Build around this part”, mobile 375 px), overflow audit empty/selected at 375–1440 px; real `gpt-6-luna` eval v2 100% across all metrics (30/30 strict JSON schema).
+- Known production misses at audit time: `robots.txt` and `sitemap.xml` return 404 (still open); Stripe confirm→"Paid" lag addressed (immediate reconcile + short polling); production model env corrected to `gpt-6-luna`.
+- Real-model AI evaluation v2 (`gpt-6-luna`, prompt v2, 30 scenarios): written to [docs/ai-evaluation.md](docs/ai-evaluation.md).
+- Single-vendor role migration applied to hosted DB: `seller` → `staff`; manager/staff demo accounts seeded; DB-checked auth rejects deactivated accounts immediately. Builder v2 migration `20261223160000_builder_v2.sql` applied (`builds.source`, `builds.pinned_product_id`, `ai_runs.user_id`).
 
 ---
 
 ## 2. Flagship: Manual PC Builder + Build Advisor v2
+
+> **Status 23 Dec 2026 — shipped & verified (v2).** `/pc-builder` (8 slots, server-annotated chooser with facets, live C1–C12 RigCheck, wattage/PSU, budget, save/share/remix, My Builds, add-all-to-cart, PDP pin), Build Advisor v2 (prompt v2, strict `json_schema` outputs, rate limits, telemetry, image-rich swaps, manual handoff) and eval v2 are live. API suite 39/39, Playwright E2E 46/46, real-model eval 30/30. Remaining nice-to-haves: optional peripherals slots (monitor/keyboard) and learned ranking (post-course).
 
 ### 2.1 Reference: how StarTech's PC Builder works (observed 23 Dec 2026)
 
@@ -247,10 +250,10 @@ Source: `https://www.startech.com.bd/tool/pc_builder` (own copy and UX observati
 
 | Item | Status | Action |
 |---|---|---|
-| Unit tests | 🟡 7 RigCheck tests | Add tests for C3/C5/C6/C8/C9/C10, partial builds, builder brand/use cases, detailed check responses |
-| API integration tests | ⛔ | Vitest + Supertest against test DB for auth/authz matrix (customer vs staff vs manager vs admin), cart/checkout/webhook idempotency, builds check/manual/add-to-cart |
-| E2E | ⛔ | Playwright smoke: login → catalog → PDP → cart → checkout (mock provider) → order; Build Advisor; Manual builder; admin team create/deactivate |
-| CI | ✅ core / 🟡 depth | `ci.yml` now runs install → typecheck → web lint → unit tests → build on push/PR to `main` and `production`, with concurrency cancellation. Remaining: API integration tests, mock eval gate, optional Playwright job, eval artifact |
+| Unit tests | ✅ 28 tests | RigCheck C1–C12, partial builds, wattage/PSU, candidate compatibility, `describePart`, external storage rejection, deterministic builder, mock-eval gate (100% schema, ≥90% budget) |
+| API integration tests | 🟡 local suite (39 checks) | Committed Vitest + Supertest against test DB for auth/authz matrix, cart/checkout/webhook idempotency, builds check/manual/add-to-cart; current endpoint suite lives outside the repo |
+| E2E | 🟡 local Playwright (46 checks) | Commit smoke flows into repo/CI: login → catalog → PDP → cart → checkout (mock) → order; Build Advisor; Manual builder; admin team create/deactivate |
+| CI | ✅ core / 🟡 depth | `ci.yml` runs install → typecheck → web lint → unit tests (incl. mock eval gate) → build on push/PR to `main` and `production`, with concurrency cancellation. Remaining: API integration tests, committed Playwright job, eval artifact |
 | AI evaluation | 🟡 real `gpt-6-luna` run done | Add latency/tokens/F1/error taxonomy, v2 prompt comparison, per-model table; keep generated report in docs |
 | `docs/ARCHITECTURE.md` | ⛔ | As-built diagram (web/API/Vercel/Supabase/Stripe/OpenAI), auth, payments, RigCheck, data flow, failure modes |
 | `docs/DEMO_SCRIPT.md` | ⛔ | 3-min live demo script: Build Advisor (BN/EN), Manual builder RigCheck, swap, add to cart, checkout → order/invoice, staff fulfilment, admin team/offers |
@@ -283,7 +286,7 @@ Source: `https://www.startech.com.bd/tool/pc_builder` (own copy and UX observati
 | Sprint | Theme | Exit criteria |
 |---|---|---|
 | **0 — Done / hotfix** (now) | `gpt-6-luna` fix + real eval; Stripe instant reconcile + hardened webhook/guards; single-vendor role migration + DB-checked auth; `/admin/users` + fulfilment queue; **zone delivery (Dhaka ৳80 / outside ৳130) + Cash on Delivery**; checkout v2, orders list & detail v2, **invoice PDF**, pay-again on pending orders, real Stripe refund/cancel; demo creds in `.env.local` | Verified locally (API + Playwright flows, invoice PDF) and deployed; prod smoke green |
-| **1 — Flagship builder** | Manual PC Builder API (`check`, `parts`, build `source=manual`), `/pc-builder` UI, live RigCheck panel, save/share/remix, Build Advisor v2 UX + prompt v2 + rate limit, My Builds page | Manual build end-to-end including add-to-cart; AI + manual share the same build sheet; eval v2 table updated |
+| **1 — Flagship builder** ✅ | Manual PC Builder API (`check`, `parts`, `manual`, `duplicate`), `/pc-builder` UI with live RigCheck, wattage/budget, save/share/remix; `/account/builds`; public build page v2; Build Advisor v2 (prompt v2, structured outputs, rate limits, telemetry, richer swaps, manual handoff, eval v2); PDP pin links | Shipped & verified: API suite 39/39, Playwright 46/46, real `gpt-6-luna` eval 30/30 strict JSON schema, overflow audit 375–1440 px |
 | **2 — Commerce completion** | Checkout payment-step polish + idempotency, 3DS/pending/failed presentation, dated order events (`order_events`), staff partial refunds + packing slip, returns/RMA flow, web functions in `sin1`, orders API N+1 fix | Paid/Pending/Failed states always clear; invoice + packing slip printable; cancellation/refund consistent across customer and staff flows |
 | **3 — Ops & roles depth** | Audit log, permissions map, staff/manager page guards, admin order detail/notes, products edit + spec-schema form + image uploads, categories, reviews moderation, password reset, rate limiting, seed/admin credential hardening | Manager can edit a product with specs & image; every mutation audited; deactivated user loses access instantly; admin can create manager and they can log in |
 | **4 — Trust, SEO & QA** | `robots.ts`/`sitemap.ts`, metadata/OG, error/loading states, trust pages, account center, API integration tests + Playwright smoke, CI lint/eval, docs (ARCHITECTURE, DEMO_SCRIPT, DATA_SOURCES), screenshots/video/slides | 0 broken links on audited flows; CI includes lint + API tests; submission pack complete |
