@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, ChevronRight, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, ChevronRight, Cpu, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
 
 import { AddToCart } from "@/components/add-to-cart";
 import { FeatureStory } from "@/components/pdp/bench/feature-story";
@@ -281,14 +281,24 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               </Link>
             ) : null}
             {isComponent ? (
-              <Link
-                href="/build-advisor"
-                prefetch={false}
-                className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-primary-ink")}
-              >
-                <ShieldCheck aria-hidden="true" />
-                Check in Build Advisor
-              </Link>
+              <>
+                <Link
+                  href={`/pc-builder?pin=${product.slug}`}
+                  prefetch={false}
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "border-primary/50 text-primary-ink")}
+                >
+                  <Cpu aria-hidden="true" />
+                  Build around this part
+                </Link>
+                <Link
+                  href="/build-advisor"
+                  prefetch={false}
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-primary-ink")}
+                >
+                  <ShieldCheck aria-hidden="true" />
+                  Check in Build Advisor
+                </Link>
+              </>
             ) : null}
           </div>
 

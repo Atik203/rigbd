@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BadgePercent, ChevronDown, ChevronRight, LayoutGrid, Menu, Search, ShieldCheck } from "lucide-react";
+import { ArrowRight, BadgePercent, ChevronDown, ChevronRight, Cpu, LayoutGrid, Menu, Search, ShieldCheck } from "lucide-react";
 
 import { AccountMenu } from "@/components/header/account-menu";
 import { CartButton } from "@/components/header/cart-button";
@@ -329,6 +329,14 @@ export function HeaderShell({ user, apiCategories, cartCount, topStrip }: Header
                 Offers
               </Link>
               <Link
+                href="/pc-builder"
+                prefetch={false}
+                className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border border-white/25 px-3 text-[13px] font-semibold text-chrome-fg hover:border-copper hover:text-copper"
+              >
+                <Cpu className="size-4 text-chrome-accent" aria-hidden="true" />
+                PC Builder
+              </Link>
+              <Link
                 href="/build-advisor"
                 prefetch={false}
                 className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] bg-chrome-accent px-3 text-[13px] font-bold text-[#1b1202] hover:brightness-105"
@@ -400,6 +408,7 @@ export function HeaderShell({ user, apiCategories, cartCount, topStrip }: Header
                   shortcuts={
                     isAll || !activeGroup
                       ? [
+                          { label: "Open PC Builder", href: "/pc-builder" },
                           { label: "Top-rated parts", href: "/catalog?sort=rating" },
                           { label: "New arrivals", href: "/catalog?sort=newest" },
                           { label: "On offer", href: "/catalog?deal=1&sort=discount" },

@@ -248,6 +248,8 @@ export interface SellerOrderView extends SubOrderView {
   order_total: string;
 }
 
+import type { BuildCheckView } from "@/lib/builder";
+
 export interface BuildItemView {
   id: string;
   category_slug: string;
@@ -259,10 +261,15 @@ export interface BuildItemView {
   image_urls: string[];
   price_snapshot: string;
   reason: string | null;
+  specs?: Record<string, unknown>;
+  stock?: number;
 }
+
+export type BuildSource = "ai" | "guided" | "manual";
 
 export interface BuildView {
   id: string;
+  user_id?: string;
   public_slug: string | null;
   title: string | null;
   prompt_text: string | null;
@@ -272,7 +279,12 @@ export interface BuildView {
   total_price: string;
   is_public: boolean;
   created_at: string;
+  updated_at?: string;
+  source?: BuildSource;
+  model?: string | null;
+  prompt_version?: string | null;
   items: BuildItemView[];
+  check?: BuildCheckView;
 }
 
 export interface SwapOption {
@@ -284,8 +296,13 @@ export interface SwapOption {
     price: number;
     stock: number;
     imageUrl: string | null;
+    reason?: string;
   };
   priceDelta: number;
+  totalAfter?: number;
+  overBudget?: boolean;
+  overBudgetBy?: number;
+  why?: string;
 }
 
 export function statusBadgeClass(status: string): string {

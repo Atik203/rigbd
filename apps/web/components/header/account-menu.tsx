@@ -93,11 +93,17 @@ export function AccountMenu({ user }: { user: SessionUser | null }) {
                 <MenuLink href="/orders" onNavigate={() => setOpen(false)}>
                   My orders
                 </MenuLink>
+                <MenuLink href="/account/builds" onNavigate={() => setOpen(false)}>
+                  My builds
+                </MenuLink>
                 <MenuLink href="/cart" onNavigate={() => setOpen(false)}>
                   Cart
                 </MenuLink>
                 <MenuLink href="/build-advisor" onNavigate={() => setOpen(false)}>
                   Build Advisor
+                </MenuLink>
+                <MenuLink href="/pc-builder" onNavigate={() => setOpen(false)}>
+                  PC Builder
                 </MenuLink>
                 {user.role !== "customer" ? (
                   <MenuLink href={user.role === "staff" ? "/admin/orders" : "/admin"} onNavigate={() => setOpen(false)}>
@@ -137,6 +143,9 @@ export function AccountMenu({ user }: { user: SessionUser | null }) {
                 </MenuLink>
                 <MenuLink href="/build-advisor" onNavigate={() => setOpen(false)}>
                   Build Advisor
+                </MenuLink>
+                <MenuLink href="/pc-builder" onNavigate={() => setOpen(false)}>
+                  PC Builder
                 </MenuLink>
               </nav>
               <div className="flex items-start gap-2 border-t border-border bg-surface-2/50 px-4 py-2.5 text-xs text-muted-foreground">

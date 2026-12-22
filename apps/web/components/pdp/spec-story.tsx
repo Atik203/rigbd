@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, Cpu, ShieldCheck } from "lucide-react";
 
 import { BoardTraces } from "@/components/board-traces";
 import type { ProductDetail } from "@/lib/api";
@@ -683,14 +683,23 @@ export function SpecStory({ product }: { product: ProductDetail }) {
         )}
 
         {isComponent ? (
-          <div className="mt-7">
+          <div className="mt-7 flex flex-wrap items-center gap-2.5">
+            <Link
+              href={`/pc-builder?pin=${product.slug}`}
+              prefetch={false}
+              className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] bg-copper px-4 text-sm font-semibold text-[#1b1202] transition-colors hover:brightness-105"
+            >
+              <Cpu className="size-4" aria-hidden="true" />
+              Build around this part
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
             <Link
               href="/build-advisor"
               prefetch={false}
               className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] border border-board-line px-4 text-sm font-semibold text-board-fg transition-colors hover:border-copper hover:text-copper"
             >
               <ShieldCheck className="size-4" aria-hidden="true" />
-              Check it in a full build with RigCheck
+              Ask the AI to build around it
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>

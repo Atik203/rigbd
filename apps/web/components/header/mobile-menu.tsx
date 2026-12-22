@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { BadgePercent, ChevronDown, ChevronRight, LogOut, Search, ShieldCheck, X } from "lucide-react";
+import { BadgePercent, ChevronDown, ChevronRight, Cpu, LogOut, Search, ShieldCheck, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -94,6 +94,19 @@ export function MobileMenu({ open, onClose, onOpenSearch, groups, user }: Mobile
           </Link>
 
           <Link
+            href="/pc-builder"
+            className="on-chrome mt-2 flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-board-line bg-board-2 px-4 py-3 text-board-fg"
+          >
+            <span className="flex items-center gap-1.5 font-display text-lg leading-none">
+              <Cpu className="size-4 text-copper" aria-hidden="true" />
+              PC Builder
+            </span>
+            <span className="flex items-center gap-1.5 text-xs text-board-muted">
+              Pick parts manually <ChevronRight className="size-4 shrink-0 text-copper" aria-hidden="true" />
+            </span>
+          </Link>
+
+          <Link
             href="/catalog?deal=1&sort=discount"
             className="mt-2 flex h-11 items-center gap-2.5 rounded-[var(--radius-control)] border border-border px-3 text-sm font-semibold text-foreground hover:bg-accent"
           >
@@ -154,8 +167,10 @@ export function MobileMenu({ open, onClose, onOpenSearch, groups, user }: Mobile
                 </div>
                 <nav aria-label="Account" className="mt-2 flex flex-col">
                   <DrawerLink href="/orders">My orders</DrawerLink>
+                  <DrawerLink href="/account/builds">My builds</DrawerLink>
                   <DrawerLink href="/cart">Cart</DrawerLink>
                   <DrawerLink href="/build-advisor">Build Advisor</DrawerLink>
+                  <DrawerLink href="/pc-builder">PC Builder</DrawerLink>
                   {user.role !== "customer" ? (
                     <DrawerLink href={user.role === "staff" ? "/admin/orders" : "/admin"}>
                       {user.role === "admin" ? "Admin console" : user.role === "manager" ? "Manager console" : "Operations console"}
@@ -185,6 +200,7 @@ export function MobileMenu({ open, onClose, onOpenSearch, groups, user }: Mobile
                 <nav aria-label="Account links" className="mt-2 flex flex-col">
                   <DrawerLink href="/orders">Track an order</DrawerLink>
                   <DrawerLink href="/build-advisor">Build Advisor</DrawerLink>
+                  <DrawerLink href="/pc-builder">PC Builder</DrawerLink>
                 </nav>
               </>
             )}
