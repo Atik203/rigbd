@@ -5,7 +5,7 @@ import { ChipMark } from "@/components/chip-mark";
 import { NAV_GROUPS, categoryMeta } from "@/lib/catalog";
 
 const TRUST = [
-  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · ৳60 per seller below" },
+  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · flat ৳60 below" },
   { icon: CreditCard, title: "Secure card payments", note: "Processed by Stripe" },
   { icon: ShieldCheck, title: "RigCheck-verified builds", note: "Socket, power and clearance proven" },
   { icon: MapPin, title: "Based in Dhaka", note: "Serving customers nationwide" },
@@ -15,7 +15,7 @@ const UTILITY_LINKS = [
   { href: "/orders", label: "Track an order" },
   { href: "/cart", label: "Cart" },
   { href: "/build-advisor", label: "Build Advisor" },
-  { href: "/seller/apply", label: "Sell on RigBd" },
+  { href: "/catalog?deal=1", label: "Offers" },
 ];
 
 function FooterLink({ href, label }: { href: string; label: string }) {
@@ -58,8 +58,8 @@ export function SiteFooter() {
             </span>
           </Link>
           <p className="mt-4 text-sm leading-relaxed text-chrome-muted">
-            Computer components, laptops, monitors and gaming gear from independent shops across Bangladesh — with
-            RigCheck proving every build before you buy.
+            Computer components, laptops, monitors and gaming gear stocked and shipped by RigBd across Bangladesh —
+            with RigCheck proving every build before you buy.
           </p>
           <div className="mt-5 rounded-[var(--radius-card)] border border-chrome-line bg-white/[0.04] p-4">
             <p className="font-display text-lg leading-tight">Can&apos;t pick a part? Start with your budget.</p>

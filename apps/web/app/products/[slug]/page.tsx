@@ -298,7 +298,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               <span>
                 <span className="font-semibold">Delivery across Bangladesh</span>
                 <span className="block text-xs text-muted-foreground">
-                  Free on orders over ৳50,000 · ৳60 per seller below that
+                  Free on orders over ৳50,000 · flat ৳60 below that
                 </span>
               </span>
             </li>
@@ -312,8 +312,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
             <li className="flex items-start gap-3">
               <MapPin className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />
               <span>
-                <span className="font-semibold">Sold by {product.seller_shop_name ?? "RigBd"}</span>
-                <span className="block text-xs text-muted-foreground">{product.seller_location ?? "Bangladesh"}</span>
+                <span className="font-semibold">Sold and shipped by RigBd</span>
+                <span className="block text-xs text-muted-foreground">Genuine stock · Dhaka, Bangladesh</span>
               </span>
             </li>
           </ul>

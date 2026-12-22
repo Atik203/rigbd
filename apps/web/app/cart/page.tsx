@@ -126,7 +126,7 @@ export default function CartPage() {
         </div>
         {cart && cart.items.length > 0 ? (
           <p className="font-mono text-sm text-muted-foreground">
-            {itemCount} item{itemCount === 1 ? "" : "s"} · {cart.sellersCount} seller{cart.sellersCount === 1 ? "" : "s"}
+            {itemCount} item{itemCount === 1 ? "" : "s"} shipped by RigBd
           </p>
         ) : null}
       </div>
@@ -182,7 +182,7 @@ export default function CartPage() {
                             {item.name}
                           </Link>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            Sold by {item.seller_shop_name ?? "RigBd"} · {formatBDT(item.price)} each
+                            Sold by RigBd · {formatBDT(item.price)} each
                           </p>
                         </div>
                         <p className="price shrink-0 text-xl">{formatBDT(Number(item.price) * item.quantity)}</p>
@@ -241,9 +241,7 @@ export default function CartPage() {
                     <dd className="price text-base">{formatBDT(cart.subtotal)}</dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-muted-foreground">
-                      Delivery ({cart.sellersCount} seller{cart.sellersCount === 1 ? "" : "s"})
-                    </dt>
+                    <dt className="text-muted-foreground">Delivery</dt>
                     <dd className="font-semibold text-foreground">{Number(cart.deliveryFee) === 0 ? "Free" : formatBDT(cart.deliveryFee)}</dd>
                   </div>
                   {freeDeliveryGap > 0 ? (
@@ -268,7 +266,7 @@ export default function CartPage() {
               <ul className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-border bg-surface-2/50 p-4 text-xs leading-relaxed text-muted-foreground">
                 <li className="flex items-start gap-2.5">
                   <Truck className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />
-                  Delivery is ৳60 per seller; free on orders over ৳50,000. Delivered across Bangladesh.
+                  Flat ৳60 delivery; free on orders over ৳50,000. Delivered across Bangladesh.
                 </li>
                 <li className="flex items-start gap-2.5">
                   <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />

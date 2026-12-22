@@ -37,7 +37,7 @@ export default function RegisterPage() {
     <main className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center px-4 py-16">
       <h1 className="font-display text-4xl tracking-tight">Create your account</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Customers can shop immediately; apply for a seller account after registering.
+        Create a RigBd account to check out, track orders, save builds and manage your addresses.
       </p>
       <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
         <label className="text-sm">

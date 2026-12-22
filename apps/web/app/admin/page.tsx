@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BadgePercent, Image as ImageIcon, PackageCheck, Plus, Receipt, Users } from "lucide-react";
 
 import { AdminError, AdminLoading, AdminPageHeader, AdminPanel } from "@/components/admin/ui";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { apiClient } from "@/lib/api";
+import { apiClient, getSession } from "@/lib/api";
 import type { AdminOrder, AdminStats } from "@/lib/admin-types";
 import { formatBDT } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,7 @@ function formatOrderDate(iso: string): string {
 }
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +39,13 @@ export default function AdminDashboardPage() {
     let cancelled = false;
     (async () => {
       try {
+        // Staff accounts work from the fulfilment queue, not the management dashboard.
+        const user = await getSession();
+        if (cancelled) return;
+        if (user?.role === "staff") {
+          router.replace("/admin/orders");
+          return;
+        }
         const [s, o] = await Promise.all([
           apiClient<AdminStats>("/api/v1/admin/stats"),
           apiClient<{ items: AdminOrder[] }>("/api/v1/admin/orders").catch(() => ({ items: [] as AdminOrder[] })),
@@ -55,16 +64,16 @@ export default function AdminDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [reloadKey, router]);
 
   const cards = stats
     ? [
         { label: "Products", value: stats.products.toLocaleString("en-IN"), note: "Across all departments", icon: PackageCheck },
         { label: "Live banners", value: String(stats.live_banners), note: "Showing on the storefront now", icon: ImageIcon },
         { label: "Live offers", value: String(stats.live_deals), note: "Products with an active deal", icon: BadgePercent },
-        { label: "Users", value: String(stats.users), note: "Customer, seller and admin accounts", icon: Users },
-        { label: "Pending products", value: String(stats.pending_products), note: "Waiting for approval", icon: PackageCheck },
-        { label: "Pending sellers", value: String(stats.pending_sellers), note: "Shop applications to review", icon: Users },
+        { label: "Users", value: String(stats.users), note: "Customers and team accounts", icon: Users },
+        { label: "Team accounts", value: String(stats.team_users ?? 0), note: "Staff, managers and admins", icon: Users },
+        { label: "Pending products", value: String(stats.pending_products), note: "Waiting for review", icon: PackageCheck },
         { label: "Paid orders", value: String(stats.paid_orders), note: `Of ${stats.orders} total orders`, icon: Receipt },
         { label: "Paid revenue", value: formatBDT(stats.paid_revenue), note: "Sum of paid orders", icon: Receipt },
       ]
@@ -74,7 +83,7 @@ export default function AdminDashboardPage() {
     <>
       <AdminPageHeader
         title="Dashboard"
-        description="Manage what shoppers see on the storefront: hero banners, promotions, offers and seller submissions."
+        description="Run the RigBd storefront: merchandising, offers, products and orders."
       >
         <Link href="/admin/banners/new" className={buttonVariants({ variant: "outline", size: "sm" })}>
           <Plus aria-hidden="true" /> New banner
@@ -108,8 +117,8 @@ export default function AdminDashboardPage() {
               <ul className="mt-3 flex flex-col divide-y divide-border text-sm">
                 <li className="flex items-center justify-between gap-3 py-2.5">
                   <span>
-                    <span className="font-medium">Product approvals</span>
-                    <span className="block text-xs text-muted-foreground">Seller-submitted products waiting for review</span>
+                    <span className="font-medium">Product listings</span>
+                    <span className="block text-xs text-muted-foreground">Listings waiting for review before going live</span>
                   </span>
                   <Link href="/admin/products" className="shrink-0 text-sm font-semibold text-primary-ink underline underline-offset-4">
                     {stats.pending_products} pending
@@ -117,11 +126,11 @@ export default function AdminDashboardPage() {
                 </li>
                 <li className="flex items-center justify-between gap-3 py-2.5">
                   <span>
-                    <span className="font-medium">Seller applications</span>
-                    <span className="block text-xs text-muted-foreground">Shops requesting to sell on RigBd</span>
+                    <span className="font-medium">Orders &amp; fulfilment</span>
+                    <span className="block text-xs text-muted-foreground">Confirm, pack, ship and deliver RigBd orders</span>
                   </span>
-                  <Link href="/admin/sellers" className="shrink-0 text-sm font-semibold text-primary-ink underline underline-offset-4">
-                    {stats.pending_sellers} pending
+                  <Link href="/admin/orders" className="shrink-0 text-sm font-semibold text-primary-ink underline underline-offset-4">
+                    Open queue
                   </Link>
                 </li>
                 <li className="flex items-center justify-between gap-3 py-2.5">

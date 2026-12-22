@@ -41,10 +41,22 @@ export interface AdminProduct {
   updated_at?: string;
 }
 
+export type TeamRole = "customer" | "staff" | "manager" | "admin";
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  role: TeamRole;
+  is_active: boolean;
+  created_at: string;
+}
+
 export interface AdminStats {
   users: number;
+  team_users: number;
   products: number;
-  pending_sellers: number;
   pending_products: number;
   live_banners: number;
   live_deals: number;
@@ -53,17 +65,31 @@ export interface AdminStats {
   paid_revenue: string | number;
 }
 
-export interface AdminSeller {
+export interface FulfilmentItem {
   id: string;
-  shop_name: string;
-  slug: string;
-  status: "pending" | "approved" | "suspended";
-  location: string | null;
-  phone: string | null;
-  description?: string | null;
-  user_name: string;
-  user_email: string;
+  name_snapshot: string;
+  quantity: number;
+  price_snapshot: string | number;
+  image_snapshot?: string | null;
+  product_id?: string | null;
+}
+
+export interface AdminFulfilment {
+  id: string;
+  order_id: string;
+  order_number: string;
+  buyer_name: string;
+  buyer_email: string;
+  buyer_phone?: string | null;
+  order_payment_status: string;
+  order_total: string | number;
+  order_created_at: string;
+  shipping_address: Record<string, unknown> | null;
+  status: string;
+  courier: string | null;
+  tracking_code: string | null;
   created_at: string;
+  items: FulfilmentItem[];
 }
 
 export interface AdminOrder {

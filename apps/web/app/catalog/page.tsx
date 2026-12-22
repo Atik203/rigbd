@@ -263,7 +263,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const heading = meta ? meta.label : "All products";
   const tagline = meta
     ? meta.tagline
-    : "Components, laptops, monitors and gaming gear from independent shops across Bangladesh.";
+    : "Components, laptops, monitors and gaming gear stocked and shipped by RigBd across Bangladesh.";
 
   const filterSummary: string[] = [];
   if (clean.q) filterSummary.push(`“${clean.q}”`);

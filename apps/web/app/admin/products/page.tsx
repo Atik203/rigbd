@@ -85,8 +85,8 @@ export default function AdminProductsPage() {
   return (
     <>
       <AdminPageHeader
-        title="Product approvals"
-        description="Seller-submitted products stay hidden from the storefront until an admin approves them."
+        title="Products"
+        description="RigBd catalog moderation: review pending listings, approve or reject, and manage live offers."
       />
 
       {error ? (
@@ -163,7 +163,7 @@ export default function AdminProductsPage() {
                     {product.name}
                   </Link>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {product.brand ?? "Unbranded"} · {product.category_name} · Sold by {product.seller_shop_name ?? "RigBd"}
+                    {product.brand ?? "Unbranded"} · {product.category_name} · RigBd
                   </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-3">
                     <span className="price text-sm">৳{Number(product.price).toLocaleString("en-IN")}</span>

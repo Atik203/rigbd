@@ -180,7 +180,7 @@ export function OfferForm({ productId }: { productId: string }) {
             <div className="min-w-0 flex-1">
               <p className="line-clamp-2 text-sm font-semibold leading-snug">{product.name}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {product.brand ?? "Unbranded"} · {product.category_name} · Sold by {product.seller_shop_name ?? "RigBd"}
+                {product.brand ?? "Unbranded"} · {product.category_name} · RigBd
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-mono text-muted-foreground">Current price ৳{Number(product.price).toLocaleString("en-IN")}</span>

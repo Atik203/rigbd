@@ -21,13 +21,19 @@ import { apiClient, type SessionUser } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { href: "/admin/banners", label: "Banners", icon: ImageIcon },
-  { href: "/admin/offers", label: "Offers", icon: Percent },
-  { href: "/admin/products", label: "Product approvals", icon: PackageCheck },
-  { href: "/admin/sellers", label: "Sellers", icon: Users },
-  { href: "/admin/orders", label: "Orders", icon: ClipboardList },
+  { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true, roles: ["admin", "manager"] },
+  { href: "/admin/orders", label: "Orders & fulfilment", icon: ClipboardList, roles: ["admin", "manager", "staff"] },
+  { href: "/admin/products", label: "Products", icon: PackageCheck, roles: ["admin", "manager"] },
+  { href: "/admin/offers", label: "Offers", icon: Percent, roles: ["admin", "manager"] },
+  { href: "/admin/banners", label: "Banners", icon: ImageIcon, roles: ["admin", "manager"] },
+  { href: "/admin/users", label: "Team & roles", icon: Users, roles: ["admin"] },
 ];
+
+function consoleName(role: string): string {
+  if (role === "admin") return "Admin console";
+  if (role === "manager") return "Manager console";
+  return "Operations console";
+}
 
 export function AdminShell({ user, children }: { user: SessionUser; children: ReactNode }) {
   const pathname = usePathname();
@@ -47,16 +53,18 @@ export function AdminShell({ user, children }: { user: SessionUser; children: Re
     router.refresh();
   }
 
+  const links = NAV.filter((item) => item.roles.includes(user.role));
   const isActive = (href: string, exact?: boolean) => (exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`));
 
   const navLinks = (
-    <nav aria-label="Admin sections" className="flex flex-col gap-0.5">
-      {NAV.map((item) => {
+    <nav aria-label="Team console sections" className="flex flex-col gap-0.5">
+      {links.map((item) => {
         const active = isActive(item.href, item.exact);
         return (
           <Link
             key={item.href}
             href={item.href}
+            prefetch={false}
             onClick={() => setMobileOpen(false)}
             aria-current={active ? "page" : undefined}
             className={cn(
@@ -84,11 +92,11 @@ export function AdminShell({ user, children }: { user: SessionUser; children: Re
       {/* Desktop sidebar */}
       <aside className="on-chrome fixed inset-y-0 left-0 z-40 hidden w-60 flex-col bg-chrome-deep text-chrome-fg lg:flex">
         <div className="border-b border-chrome-line px-5 py-5">
-          <Link href="/admin" className="flex items-center gap-2.5" aria-label="RigBd admin dashboard">
+          <Link href={user.role === "staff" ? "/admin/orders" : "/admin"} prefetch={false} className="flex items-center gap-2.5" aria-label="RigBd team console">
             <ChipMark className="h-9 w-9 shrink-0" />
             <span className="leading-none">
               <span className="block font-display text-xl leading-none">RigBd</span>
-              <span className="mt-1 block text-[11px] text-chrome-muted">Admin console</span>
+              <span className="mt-1 block text-[11px] text-chrome-muted">{consoleName(user.role)}</span>
             </span>
           </Link>
         </div>
@@ -104,6 +112,9 @@ export function AdminShell({ user, children }: { user: SessionUser; children: Re
           <div className="mt-3 border-t border-chrome-line px-3 pt-3">
             <p className="truncate text-sm font-semibold text-chrome-fg">{user.name}</p>
             <p className="truncate text-xs text-chrome-muted">{user.email}</p>
+            <span className="mt-1.5 inline-flex rounded-full border border-chrome-line bg-white/5 px-2 py-0.5 text-[10px] font-semibold capitalize text-chrome-accent">
+              {user.role}
+            </span>
           </div>
           <button
             type="button"
@@ -120,9 +131,9 @@ export function AdminShell({ user, children }: { user: SessionUser; children: Re
       {/* Mobile top bar */}
       <div className="on-chrome sticky top-0 z-40 bg-chrome-deep text-chrome-fg lg:hidden">
         <div className="flex h-14 items-center justify-between gap-3 px-4">
-          <Link href="/admin" className="flex items-center gap-2" aria-label="RigBd admin dashboard">
+          <Link href={user.role === "staff" ? "/admin/orders" : "/admin"} prefetch={false} className="flex items-center gap-2" aria-label="RigBd team console">
             <ChipMark className="h-8 w-8 shrink-0" />
-            <span className="font-display text-xl leading-none">RigBd Admin</span>
+            <span className="font-display text-xl leading-none">RigBd {user.role === "staff" ? "Ops" : "Team"}</span>
           </Link>
           <button
             type="button"

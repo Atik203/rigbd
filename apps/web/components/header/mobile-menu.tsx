@@ -156,8 +156,11 @@ export function MobileMenu({ open, onClose, onOpenSearch, groups, user }: Mobile
                   <DrawerLink href="/orders">My orders</DrawerLink>
                   <DrawerLink href="/cart">Cart</DrawerLink>
                   <DrawerLink href="/build-advisor">Build Advisor</DrawerLink>
-                  {user.role === "seller" ? <DrawerLink href="/seller/orders">Seller orders</DrawerLink> : null}
-                  {user.role === "admin" ? <DrawerLink href="/admin">Admin console</DrawerLink> : null}
+                  {user.role !== "customer" ? (
+                    <DrawerLink href={user.role === "staff" ? "/admin/orders" : "/admin"}>
+                      {user.role === "admin" ? "Admin console" : user.role === "manager" ? "Manager console" : "Operations console"}
+                    </DrawerLink>
+                  ) : null}
                 </nav>
                 <button
                   type="button"
@@ -181,7 +184,7 @@ export function MobileMenu({ open, onClose, onOpenSearch, groups, user }: Mobile
                 </div>
                 <nav aria-label="Account links" className="mt-2 flex flex-col">
                   <DrawerLink href="/orders">Track an order</DrawerLink>
-                  <DrawerLink href="/seller/apply">Sell on RigBd</DrawerLink>
+                  <DrawerLink href="/build-advisor">Build Advisor</DrawerLink>
                 </nav>
               </>
             )}

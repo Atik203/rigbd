@@ -136,7 +136,11 @@ export default function OrderDetailPage() {
         {order.sub_orders.map((sub) => (
           <section key={sub.id} className="rounded-[var(--radius)] border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">{sub.seller_shop_name ?? "RigBd seller"}</h2>
+              <h2 className="font-semibold">
+                {order.sub_orders.length > 1
+                  ? `RigBd shipment ${order.sub_orders.findIndex((s) => s.id === sub.id) + 1}`
+                  : "RigBd"}
+              </h2>
               <span className={statusBadgeClass(sub.status)}>{sub.status}</span>
             </div>
             <div className="mt-3">

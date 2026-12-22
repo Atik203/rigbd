@@ -192,9 +192,6 @@ export function HeaderShell({ user, apiCategories, cartCount, topStrip }: Header
             <Link href="/orders" className="hover:text-chrome-fg">
               Track order
             </Link>
-            <Link href="/seller/apply" className="hover:text-chrome-fg">
-              Sell on RigBd
-            </Link>
             <span className="hidden lg:inline">Delivery across Bangladesh</span>
           </nav>
         </div>

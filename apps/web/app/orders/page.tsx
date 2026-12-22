@@ -53,9 +53,9 @@ export default function OrdersPage() {
                 <span className={statusBadgeClass(o.payment_status)}>{o.payment_status}</span>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
-                {new Date(o.created_at).toLocaleString()} · {o.sub_orders.length} seller
-                {o.sub_orders.length === 1 ? "" : "s"} ·{" "}
-                {o.sub_orders.map((s) => s.status).join(", ")}
+                {new Date(o.created_at).toLocaleString()} · {o.sub_orders.reduce((n, s) => n + s.items.length, 0)} item
+                {o.sub_orders.reduce((n, s) => n + s.items.length, 0) === 1 ? "" : "s"} ·{" "}
+                {[...new Set(o.sub_orders.map((s) => s.status))].join(", ")}
               </p>
               <p className="mt-1 font-bold">{formatBDT(o.total)}</p>
             </Link>

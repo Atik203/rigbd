@@ -99,14 +99,9 @@ export function AccountMenu({ user }: { user: SessionUser | null }) {
                 <MenuLink href="/build-advisor" onNavigate={() => setOpen(false)}>
                   Build Advisor
                 </MenuLink>
-                {user.role === "seller" ? (
-                  <MenuLink href="/seller/orders" onNavigate={() => setOpen(false)}>
-                    Seller orders
-                  </MenuLink>
-                ) : null}
-                {user.role === "admin" ? (
-                  <MenuLink href="/admin" onNavigate={() => setOpen(false)}>
-                    Admin console
+                {user.role !== "customer" ? (
+                  <MenuLink href={user.role === "staff" ? "/admin/orders" : "/admin"} onNavigate={() => setOpen(false)}>
+                    {user.role === "admin" ? "Admin console" : user.role === "manager" ? "Manager console" : "Operations console"}
                   </MenuLink>
                 ) : null}
               </nav>
@@ -142,9 +137,6 @@ export function AccountMenu({ user }: { user: SessionUser | null }) {
                 </MenuLink>
                 <MenuLink href="/build-advisor" onNavigate={() => setOpen(false)}>
                   Build Advisor
-                </MenuLink>
-                <MenuLink href="/seller/apply" onNavigate={() => setOpen(false)}>
-                  Sell on RigBd
                 </MenuLink>
               </nav>
               <div className="flex items-start gap-2 border-t border-border bg-surface-2/50 px-4 py-2.5 text-xs text-muted-foreground">

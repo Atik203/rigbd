@@ -24,10 +24,10 @@ import { categoryMeta } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
 const VALUE_ITEMS = [
-  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · ৳60 per seller below" },
+  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · flat ৳60 below" },
   { icon: ShieldCheck, title: "RigCheck-verified builds", note: "Socket, power and clearance proven" },
   { icon: CreditCard, title: "Card payments via Stripe", note: "Secure checkout" },
-  { icon: Store, title: "One cart, multiple shops", note: "Approved sellers, one order" },
+  { icon: Store, title: "One store, one order", note: "Genuine stock, shipped by RigBd" },
 ];
 
 const STEPS = [
@@ -48,7 +48,7 @@ const STEPS = [
 const FAQS = [
   {
     q: "How much does delivery cost?",
-    a: "Delivery is free on orders over ৳50,000. Below that, delivery is ৳60 per seller in your cart. We deliver across Bangladesh.",
+    a: "Delivery is free on orders over ৳50,000. Below that, a flat ৳60 delivery fee applies. We deliver across Bangladesh.",
   },
   {
     q: "How do offers work?",

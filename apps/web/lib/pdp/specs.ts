@@ -403,7 +403,7 @@ export function buildSpecGroups(product: ProductDetail): SpecGroup[] {
   const atGlance: SpecRow[] = [
     { key: "__brand", label: "Brand", value: product.brand ?? "Unbranded" },
     { key: "__category", label: "Department", value: product.category_name },
-    { key: "__seller", label: "Sold by", value: product.seller_shop_name ?? "RigBd" },
+    { key: "__seller", label: "Sold by", value: "RigBd" },
     {
       key: "__stock",
       label: "Availability",

@@ -29,14 +29,18 @@ function InnerForm({ clientSecret, orderId }: { clientSecret: string; orderId: s
       confirmParams: { return_url: `${window.location.origin}/orders/${orderId}` },
       redirect: "if_required",
     });
-    setBusy(false);
     if (stripeError) {
+      setBusy(false);
       setError(stripeError.message ?? "Payment failed");
       return;
     }
-    // Reconcile with Stripe immediately instead of waiting for the webhook,
-    // so the order page shows "Paid" on first paint.
-    await apiClient(`/api/v1/orders/${orderId}/sync-payment`, { method: "POST" }).catch(() => null);
+    // Reconcile with Stripe for the order page's first paint, but never block
+    // navigation for more than a couple of seconds — the order page keeps
+    // polling while the webhook catches up.
+    await Promise.race([
+      apiClient(`/api/v1/orders/${orderId}/sync-payment`, { method: "POST" }).catch(() => null),
+      new Promise((resolve) => window.setTimeout(resolve, 2500)),
+    ]);
     router.push(`/orders/${orderId}`);
     router.refresh();
   }
