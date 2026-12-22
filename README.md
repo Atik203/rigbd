@@ -79,13 +79,15 @@
   <img src="docs/screenshots/home.jpg" alt="RigBd storefront home page" width="100%" />
 </div>
 
-| Catalog | Product detail |
+| Catalog v3 — department-aware facets | Manual PC Builder — live RigCheck |
 |---|---|
-| ![Catalog page with filters and product grid](docs/screenshots/catalog.jpg) | ![Product detail page with gallery and key specs](docs/screenshots/product.jpg) |
-| **Build Advisor** | **Admin console** |
-| ![Build Advisor intent form](docs/screenshots/build-advisor.jpg) | ![RigBd admin dashboard](docs/screenshots/admin.jpg) |
+| ![Catalog page showing RAM memory-type and capacity facets with live counts](docs/screenshots/catalog.jpg) | ![PC Builder with parts selected, RigCheck passed, wattage and PSU target](docs/screenshots/pc-builder.jpg) |
+| **Product detail** | **Build Advisor v2** |
+| ![Product detail page with gallery and key specs](docs/screenshots/product.jpg) | ![Build Advisor intent form with confidence and editable fields](docs/screenshots/build-advisor.jpg) |
+| **Admin console** | **Shared public build** |
+| ![RigBd admin dashboard](docs/screenshots/admin.jpg) | ![Shared public build page with build sheet and RigCheck report](docs/screenshots/build-share.jpg) |
 
-<sub>Screenshots captured from the live deployment at 1280×800.</sub>
+<sub>Screenshots captured from the live deployment at 1280×800. The shared build above is live at [`/build/falcon-rtx-gaming-build-127ba2`](https://rigbd-web.vercel.app/build/falcon-rtx-gaming-build-127ba2).</sub>
 
 ## Feature tour
 
