@@ -448,13 +448,14 @@ export function registerRoutes(app: Express): void {
         : sql`${where} and false`;
     }
 
-    let order = sql`order by p.rating_count desc, p.rating_avg desc, p.created_at desc`;
-    if (sortKey === "price-asc") order = sql`order by p.price asc`;
-    else if (sortKey === "price-desc") order = sql`order by p.price desc`;
-    else if (sortKey === "rating") order = sql`order by p.rating_avg desc, p.rating_count desc`;
-    else if (sortKey === "newest") order = sql`order by p.created_at desc`;
+    // Deterministic tie-breakers (p.id) keep offset pagination stable for the catalog and sitemap.
+    let order = sql`order by p.rating_count desc, p.rating_avg desc, p.created_at desc, p.id asc`;
+    if (sortKey === "price-asc") order = sql`order by p.price asc, p.id asc`;
+    else if (sortKey === "price-desc") order = sql`order by p.price desc, p.id asc`;
+    else if (sortKey === "rating") order = sql`order by p.rating_avg desc, p.rating_count desc, p.id asc`;
+    else if (sortKey === "newest") order = sql`order by p.created_at desc, p.id asc`;
     else if (sortKey === "discount")
-      order = sql`order by case when p.compare_at_price > p.price and (p.deal_ends_at is null or p.deal_ends_at > now()) then (p.compare_at_price - p.price) / p.compare_at_price else 0 end desc, p.rating_count desc`;
+      order = sql`order by case when p.compare_at_price > p.price and (p.deal_ends_at is null or p.deal_ends_at > now()) then (p.compare_at_price - p.price) / p.compare_at_price else 0 end desc, p.rating_count desc, p.id asc`;
 
     const offset = (pg.page - 1) * pg.pageSize;
     const items = await sql`
