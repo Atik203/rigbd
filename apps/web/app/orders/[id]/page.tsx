@@ -1,10 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ProductImage } from "@/components/product-image";
 import { Button } from "@/components/ui/button";
 import { apiClient, statusBadgeClass, type OrderView, type SubOrderView } from "@/lib/api";
 import { formatBDT } from "@/lib/format";
@@ -20,7 +20,7 @@ function Timeline({ sub }: { sub: SubOrderView }) {
     <div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className="h-full bg-emerald-500 transition-all"
+          className="h-full bg-success transition-[width]"
           style={{ width: `${Math.max(8, ((idx + 1) / STEPS.length) * 100)}%` }}
         />
       </div>
@@ -87,7 +87,7 @@ export default function OrderDetailPage() {
     <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
       <Link href="/orders" className="text-sm underline">← All orders</Link>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">{order.order_number}</h1>
+        <h1 className="font-display text-3xl tracking-tight sm:text-4xl">{order.order_number}</h1>
         <span className={statusBadgeClass(order.payment_status)}>{order.payment_status}</span>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -103,7 +103,7 @@ export default function OrderDetailPage() {
 
       <div className="mt-6 flex flex-col gap-4">
         {order.sub_orders.map((sub) => (
-          <section key={sub.id} className="rounded-lg border p-4">
+          <section key={sub.id} className="rounded-[var(--radius)] border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">{sub.seller_shop_name ?? "RigBd seller"}</h2>
               <span className={statusBadgeClass(sub.status)}>{sub.status}</span>
@@ -114,10 +114,8 @@ export default function OrderDetailPage() {
             <ul className="mt-4 flex flex-col gap-2">
               {sub.items.map((item) => (
                 <li key={item.id} className="flex items-center gap-3 text-sm">
-                  <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded bg-muted">
-                    {item.image_snapshot ? (
-                      <Image src={item.image_snapshot} alt={item.name_snapshot} fill sizes="48px" className="object-cover" />
-                    ) : null}
+                  <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-[var(--radius)] border border-foreground/15 bg-white">
+                    <ProductImage src={item.image_snapshot} alt={item.name_snapshot} sizes="48px" className="object-contain p-0.5" compact />
                   </div>
                   <span className="flex-1">{item.name_snapshot} × {item.quantity}</span>
                   <span className="font-medium">{formatBDT(Number(item.price_snapshot) * item.quantity)}</span>
@@ -128,7 +126,7 @@ export default function OrderDetailPage() {
         ))}
       </div>
 
-      <dl className="mt-6 flex max-w-sm flex-col gap-1 rounded-lg border p-4 text-sm">
+      <dl className="mt-6 flex max-w-sm flex-col gap-1 rounded-[var(--radius)] border p-4 text-sm">
         <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatBDT(order.subtotal)}</dd></div>
         <div className="flex justify-between"><dt>Delivery</dt><dd>{formatBDT(order.delivery_fee)}</dd></div>
         <div className="flex justify-between border-t pt-2 text-base font-bold"><dt>Total</dt><dd>{formatBDT(order.total)}</dd></div>

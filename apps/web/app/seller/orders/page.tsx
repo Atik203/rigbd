@@ -32,7 +32,14 @@ function SellerOrderCard({ sub, onUpdated }: { sub: SellerOrderView; onUpdated: 
   }
 
   return (
-    <article className="rounded-lg border p-4">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy) void save();
+      }}
+      className="rounded-[var(--radius)] border border-foreground/20 bg-card p-4"
+      aria-label={`Update order ${sub.order_number}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-semibold">
           {sub.order_number} <span className="font-normal text-muted-foreground">· {sub.buyer_email}</span>
@@ -55,12 +62,12 @@ function SellerOrderCard({ sub, onUpdated }: { sub: SellerOrderView; onUpdated: 
         </select>
         <input value={courier} onChange={(e) => setCourier(e.target.value)} placeholder="Courier (e.g. Pathao)" className="rounded-md border bg-background px-2 py-1.5 text-sm" />
         <input value={trackingCode} onChange={(e) => setTrackingCode(e.target.value)} placeholder="Tracking code" className="rounded-md border bg-background px-2 py-1.5 text-sm" />
-        <Button onClick={save} disabled={busy} size="sm">
+        <Button type="submit" disabled={busy} size="sm">
           {busy ? "Saving…" : "Update status"}
         </Button>
       </div>
-      {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
-    </article>
+      <div aria-live="polite">{error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}</div>
+    </form>
   );
 }
 
@@ -94,7 +101,8 @@ export default function SellerOrdersPage() {
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <h1 className="text-3xl font-bold tracking-tight">Seller orders</h1>
+      <p className="label-mono text-primary">[ Seller desk ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">SELLER ORDERS</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Confirm, pack, ship and deliver — buyers see status and tracking instantly.
       </p>

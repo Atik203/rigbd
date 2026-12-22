@@ -83,6 +83,29 @@ scripts/research/    Python research collectors/curators (not app runtime)
   `docs/PROMPTS.md`; raw dumps under `research/raw/` are gitignored except
   `seed_catalog_v3.json`.
 
+## Design system (frontend)
+
+- Direction: "hardware datasheet / workshop". Tokens live in
+  `apps/web/app/globals.css` (`:root` light warm-paper, `.dark` carbon;
+  `--primary` vermilion, `--success`/`--warning`, `--shadow-ink`).
+  Utility classes: `.label-mono`, `.bg-dotgrid`, `.hard-shadow(-sm)`,
+  `.hover-lift`, `.field`, `.tabular`, `.rise`, `.marquee`.
+- Fonts (next/font in `app/layout.tsx`): Anton (`font-display`), IBM Plex Sans
+  (`font-sans`), JetBrains Mono (`font-mono`). Use `label-mono` eyebrows like
+  `[ 01 ] Section` + `font-display` uppercase headings; prices/numbers `font-mono tabular`.
+- Theme: `components/theme-toggle.tsx` (useSyncExternalStore + MutationObserver),
+  inline init script in layout head sets `.dark` from `localStorage(rigbd-theme)`
+  or system preference before paint; `color-scheme` + theme-color updated. Never
+  hardcode light/dark colours — use tokens (`bg-card`, `text-muted-foreground`,
+  `border-foreground/25`, `text-success`, `bg-warning/10`...).
+- Images: always `components/product-image.tsx` (next/image with explicit
+  width/height + branded fallback on 403/404; `compact` for small thumbs).
+  Wrappers must be `relative` + fixed aspect/size. Hotlinked demo reference
+  images can 403 — fallback handles it; do not copy retailer photos.
+- Forms: inputs live inside `<form onSubmit>` (Enter submits); every control has
+  a label; async results in `aria-live="polite"`. `app/not-found.tsx`, `app/icon.svg`
+  are branded. `components/ui/button.tsx` variants are the only button styles.
+
 ## Conventions
 
 - TypeScript strict everywhere; shared schemas in `@rigbd/shared`; no `any`
@@ -91,6 +114,25 @@ scripts/research/    Python research collectors/curators (not app runtime)
   `test:`). Small PRs; update `docs/PROMPTS.md` in any PR that used AI help.
 - UI: shadcn/ui components via `components.json` aliases (`@/components/ui`),
   lucide icons only (no emoji in UI), mobile-first responsive.
+- Auth: `GET /api/v1/auth/session` → `{user|null}` always 200 (use for UI state);
+  `/auth/me` is the 401-returning strict check. Client helper `getSession()` in
+  `lib/api.ts`.
+- Builder scoring (`apps/api/src/builds/builder.ts`): per-use-category budget
+  shares (`SHARES_GPU`/`SHARES_NO_GPU`), quality tiers (GPU tier map, iGPU
+  heuristic for no-GPU builds, NVMe>SSD>HDD, efficiency tiers), soft brand
+  bonuses + hard GPU-brand filter for NVIDIA/Radeon/Arc, form-factor soft
+  filter, beam of 28. RigCheck stays the only hard-truth validator.
+  Simulate against DB: `pnpm --filter @rigbd/api exec tsx src/builds/simulate.ts`.
+- Data integrity: prices < ৳100 are parse artifacts (see
+  `research/raw/price_fix_log.json`, `apps/api/src/seed/apply-price-fix.ts`).
+- Runtime env (`.env.local`, gitignored): OpenAI (`LLM_PROVIDER=openai`,
+  `OPENAI_API_KEY`, `OPENAI_MODEL`), Stripe test (`PAYMENT_PROVIDER=stripe`,
+  `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`,
+  `STRIPE_WEBHOOK_SECRET` from `O:\stripe.exe listen --print-secret`), JWT secrets.
+  Webhook test: run `O:\stripe.exe listen --forward-to
+  http://localhost:4000/api/v1/payments/webhook/stripe` while confirming a PI.
+- UI verification: `check_ui.mjs` from the senior-frontend skill (Playwright
+  needed; temp install at `%TEMP%\opencode\pw` works with cwd there).
 - Env: copy `.env.example` → `.env.local` (gitignored). Never commit secrets,
   never print keys/passwords in logs, PRs, or chat summaries.
 

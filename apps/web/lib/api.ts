@@ -24,6 +24,24 @@ export async function apiClient<T>(path: string, init?: RequestInit): Promise<T>
   return parseResult<T>(res);
 }
 
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  avatar_url?: string | null;
+}
+
+/** Public session probe: never throws a 401 in the console. */
+export async function getSession(): Promise<SessionUser | null> {
+  try {
+    const data = await apiClient<{ user: SessionUser | null }>("/api/v1/auth/session");
+    return data.user;
+  } catch {
+    return null;
+  }
+}
+
 export interface Category {
   id: string;
   name: string;
@@ -206,9 +224,10 @@ export interface SwapOption {
 }
 
 export function statusBadgeClass(status: string): string {
-  const base = "inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ";
-  if (status === "delivered" || status === "paid") return base + "border-emerald-300 bg-emerald-50 text-emerald-700";
-  if (status === "cancelled" || status === "failed") return base + "border-red-300 bg-red-50 text-red-700";
-  if (status === "unpaid") return base + "border-amber-300 bg-amber-50 text-amber-700";
-  return base + "border-sky-300 bg-sky-50 text-sky-700";
+  const base =
+    "inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ";
+  if (status === "delivered" || status === "paid") return base + "border-success/50 bg-success/10 text-success";
+  if (status === "cancelled" || status === "failed") return base + "border-destructive/50 bg-destructive/10 text-destructive";
+  if (status === "unpaid") return base + "border-warning/50 bg-warning/10 text-warning";
+  return base + "border-primary/40 bg-primary/10 text-primary";
 }

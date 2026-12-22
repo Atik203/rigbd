@@ -34,7 +34,8 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center px-4 py-16">
-      <h1 className="text-3xl font-bold">Welcome back</h1>
+      <p className="label-mono text-primary">[ Sign in ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight">WELCOME BACK</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Demo accounts: customer@rigbd.demo / Customer@1234 · admin@rigbd.demo / Admin@1234
       </p>
@@ -46,7 +47,7 @@ export default function LoginPage() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2"
+            className="field mt-1"
             placeholder="you@example.com"
           />
         </label>
@@ -57,7 +58,7 @@ export default function LoginPage() {
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2"
+            className="field mt-1"
           />
         </label>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}

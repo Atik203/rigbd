@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { apiClient, statusBadgeClass, type OrderView } from "@/lib/api";
+import { apiClient, getSession, statusBadgeClass, type OrderView } from "@/lib/api";
 import { formatBDT } from "@/lib/format";
 
 export default function OrdersPage() {
@@ -11,14 +11,29 @@ export default function OrdersPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiClient<{ orders: OrderView[] }>("/api/v1/orders")
-      .then((d) => setOrders(d.orders))
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not load orders"));
+    let cancelled = false;
+    (async () => {
+      const user = await getSession();
+      if (cancelled) return;
+      if (!user) {
+        setOrders([]);
+        setError("Sign in to view your orders.");
+        return;
+      }
+      const data = await apiClient<{ orders: OrderView[] }>("/api/v1/orders");
+      if (!cancelled) setOrders(data.orders);
+    })().catch((err) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : "Could not load orders");
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <h1 className="text-3xl font-bold tracking-tight">My orders</h1>
+      <p className="label-mono text-primary">[ Account ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">MY ORDERS</h1>
       {error ? (
         <p className="mt-6 text-muted-foreground">
           {error}{" "}
@@ -33,7 +48,7 @@ export default function OrdersPage() {
       ) : (
         <div className="mt-6 flex flex-col gap-3">
           {orders.map((o) => (
-            <Link key={o.id} href={`/orders/${o.id}`} className="rounded-lg border p-4 hover:shadow-sm">
+            <Link key={o.id} href={`/orders/${o.id}`} className="rounded-[var(--radius)] border p-4 hover:shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold">{o.order_number}</span>
                 <span className={statusBadgeClass(o.payment_status)}>{o.payment_status}</span>

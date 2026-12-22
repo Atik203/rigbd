@@ -9,7 +9,9 @@ dist/
 coverage/
 .turbo/
 supabase/.branches/
+supabase/.temp/
 research/raw/*
 !research/raw/seed_catalog_v3.json
+!research/raw/price_fix_log.json
 *.tsbuildinfo
-supabase/.temp/
+.ui-check/

@@ -30,13 +30,14 @@ export default function SellerApplyPage() {
 
   return (
     <main className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center px-4 py-16">
-      <h1 className="text-3xl font-bold">Open a shop on RigBd</h1>
+      <p className="label-mono text-primary">[ Become a seller ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight">OPEN A SHOP ON RIGBD</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Tell us about your tech shop. An admin reviews every application before
         selling is enabled.
       </p>
       {done ? (
-        <p className="mt-6 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <p className="mt-6 rounded-[var(--radius)] border border-success/50 bg-success/10 p-3 text-sm text-success">
           Application received — status: pending review. We will enable selling
           once an admin approves it.
         </p>
@@ -44,19 +45,19 @@ export default function SellerApplyPage() {
         <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
           <label className="text-sm">
             Shop name
-            <input required value={form.shopName} onChange={(e) => setForm({ ...form, shopName: e.target.value })} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="e.g. TechCore Components" />
+            <input required value={form.shopName} onChange={(e) => setForm({ ...form, shopName: e.target.value })} className="field mt-1" placeholder="e.g. TechCore Components" />
           </label>
           <label className="text-sm">
             Phone
-            <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="+8801…" />
+            <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="field mt-1" placeholder="+8801…" />
           </label>
           <label className="text-sm">
             Location (optional)
-            <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="mt-1 w-full rounded-md border bg-background px-3 py-2" placeholder="Dhaka, Bangladesh" />
+            <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="field mt-1" placeholder="Dhaka, Bangladesh" />
           </label>
           <label className="text-sm">
             About your shop (optional)
-            <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="mt-1 min-h-24 w-full rounded-md border bg-background px-3 py-2" />
+            <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="field mt-1 min-h-24" />
           </label>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <Button type="submit" disabled={busy} size="lg">

@@ -38,7 +38,7 @@ function InnerForm({ clientSecret, orderId }: { clientSecret: string; orderId: s
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 rounded-lg border p-4">
+    <form onSubmit={submit} className="flex flex-col gap-3 rounded-[var(--radius)] border p-4">
       <p className="font-medium">Pay with card (Stripe test mode)</p>
       <p className="text-xs text-muted-foreground">
         Use test card 4242 4242 4242 4242 with any future expiry/CVC.
@@ -69,7 +69,7 @@ export function StripePaymentForm({
 
   if (!promise) {
     return (
-      <p className="rounded-lg border p-4 text-sm text-destructive">
+      <p className="rounded-[var(--radius)] border p-4 text-sm text-destructive">
         Stripe publishable key is not configured on the web app
         (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY).
       </p>

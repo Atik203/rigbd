@@ -35,7 +35,8 @@ export default function RegisterPage() {
 
   return (
     <main className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center px-4 py-16">
-      <h1 className="text-3xl font-bold">Create your account</h1>
+      <p className="label-mono text-primary">[ Register ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight">CREATE YOUR ACCOUNT</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Customers can shop immediately; apply for a seller account after registering.
       </p>
@@ -46,7 +47,7 @@ export default function RegisterPage() {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2"
+            className="field mt-1"
             placeholder="Your name"
           />
         </label>
@@ -57,7 +58,7 @@ export default function RegisterPage() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2"
+            className="field mt-1"
             placeholder="you@example.com"
           />
         </label>
@@ -69,7 +70,7 @@ export default function RegisterPage() {
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-md border bg-background px-3 py-2"
+            className="field mt-1"
           />
         </label>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}

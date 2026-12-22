@@ -32,14 +32,14 @@ export function ReviewForm({ productId }: { productId: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 rounded-lg border p-4">
-      <p className="font-medium">Write a review</p>
+    <form onSubmit={submit} className="flex h-fit flex-col gap-3 rounded-[var(--radius)] border border-foreground/25 bg-card p-4">
+      <p className="label-mono text-primary">Write a review</p>
       <label className="flex items-center gap-2 text-sm">
         Rating
         <select
           value={rating}
           onChange={(e) => setRating(Number(e.target.value))}
-          className="rounded-md border bg-background px-2 py-1"
+          className="field w-32"
         >
           {[5, 4, 3, 2, 1].map((r) => (
             <option key={r} value={r}>
@@ -48,13 +48,16 @@ export function ReviewForm({ productId }: { productId: string }) {
           ))}
         </select>
       </label>
-      <textarea
-        value={comment}
-        onChange={(e) => setComment(e.target.value)}
-        placeholder="Your experience with this product (login required)…"
-        className="min-h-20 rounded-md border bg-background px-3 py-2 text-sm"
-      />
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Comment (optional)</span>
+        <textarea
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          placeholder="How did it perform?…"
+          className="field min-h-24"
+        />
+      </label>
+      <div aria-live="polite">{error ? <p className="text-sm text-destructive">{error}</p> : null}</div>
       <Button type="submit" disabled={busy} className="self-start">
         {busy ? "Submitting…" : "Submit review"}
       </Button>

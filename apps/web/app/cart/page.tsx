@@ -1,11 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
-import { apiClient, type CartResult } from "@/lib/api";
+import { ProductImage } from "@/components/product-image";
+import { buttonVariants } from "@/components/ui/button";
+import { apiClient, getSession, type CartResult } from "@/lib/api";
 import { formatBDT } from "@/lib/format";
 
 export default function CartPage() {
@@ -14,16 +14,18 @@ export default function CartPage() {
 
   useEffect(() => {
     let cancelled = false;
-    apiClient<{ cart: CartResult }>("/api/v1/cart")
-      .then((data) => {
-        if (!cancelled) {
-          setCart(data.cart);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load cart");
-      });
+    (async () => {
+      const user = await getSession();
+      if (cancelled) return;
+      if (!user) throw new Error("Sign in to view your cart.");
+      const data = await apiClient<{ cart: CartResult }>("/api/v1/cart");
+      if (!cancelled) {
+        setCart(data.cart);
+        setError(null);
+      }
+    })().catch((err) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : "Could not load cart");
+    });
     return () => {
       cancelled = true;
     };
@@ -55,7 +57,9 @@ export default function CartPage() {
   if (error && !cart) {
     return (
       <main className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
-        <p className="text-muted-foreground">{error}</p>
+        <p className="label-mono text-primary">[ Cart ]</p>
+        <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">YOUR CART</h1>
+        <p className="mt-4 text-muted-foreground">{error}</p>
         <Link href="/login" className={buttonVariants({ className: "mt-4" })}>
           Sign in
         </Link>
@@ -65,7 +69,8 @@ export default function CartPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
-      <h1 className="text-3xl font-bold tracking-tight">Your cart</h1>
+      <p className="label-mono text-primary">[ Cart ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">YOUR CART</h1>
       {!cart ? (
         <p className="mt-6 text-muted-foreground">Loading cart…</p>
       ) : cart.items.length === 0 ? (
@@ -79,11 +84,9 @@ export default function CartPage() {
         <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
           <div className="flex flex-col gap-3">
             {cart.items.map((item) => (
-              <div key={item.cart_item_id} className="flex gap-4 rounded-lg border p-3">
-                <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded bg-muted">
-                  {item.image_urls?.[0] ? (
-                    <Image src={item.image_urls[0]} alt={item.name} fill sizes="96px" className="object-cover" />
-                  ) : null}
+              <div key={item.cart_item_id} className="flex gap-4 rounded-[var(--radius)] border p-3">
+                <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-[var(--radius)] border border-foreground/15 bg-white">
+                  <ProductImage src={item.image_urls?.[0]} alt={item.name} sizes="96px" className="object-contain p-1" compact />
                 </div>
                 <div className="flex flex-1 flex-col gap-1">
                   <Link href={`/products/${item.slug}`} className="font-medium hover:underline">
@@ -120,7 +123,7 @@ export default function CartPage() {
               </div>
             ))}
           </div>
-          <aside className="h-fit rounded-lg border p-4">
+          <aside className="h-fit rounded-[var(--radius)] border p-4">
             <h2 className="font-semibold">Summary</h2>
             <dl className="mt-3 flex flex-col gap-1 text-sm">
               <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatBDT(cart.subtotal)}</dd></div>

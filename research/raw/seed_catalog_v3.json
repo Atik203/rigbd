@@ -1,7 +1,7 @@
 {
   "generated_at": "2026-12-22",
   "note": "Seed catalog v3: only SKUs with zero missing required fields are published (no-gap guarantee). Images are reference URLs (demo hotlink mode); licensed assignment required pre-launch.",
-  "count": 1660,
+  "count": 1655,
   "builder_eligible_count": 580,
   "products": [
     {
@@ -10962,40 +10962,6 @@
     },
     {
       "category_target": "graphics-card",
-      "name": "SPARKLE Intel Arc A750 ROC OC Edition 8GB GDDR6 Graphics Card",
-      "brand_guess": "Intel",
-      "price_bdt": 2,
-      "source_site": "techland",
-      "source_url": "https://www.techlandbd.com/sparkle-intel-arc-a750-roc-oc-edition-8gb-gddr6-graphics-card",
-      "offers_count": 1,
-      "image_reference_url": "https://www.techlandbd.com/cache/images/uploads/products/P4942612001/sparkle-graphics-card-sa750r-8goc-cover.webp",
-      "image_status": "needs_licensed_image",
-      "image_keywords": "graphics-card Intel",
-      "description_draft": "Demo listing draft (team to edit): SPARKLE Intel Arc A750 ROC OC Edition 8GB GDDR6 Graphics Card. Demo price and stock are illustrative; verify current specs before purchase.",
-      "specs_raw": {
-        "Month": "Charges",
-        "12": "৳4,320",
-        "18": "৳5,741",
-        "24": "৳7,785",
-        "30": "৳8,329",
-        "36": "৳10,035"
-      },
-      "specs_source_url": "https://www.techlandbd.com/sparkle-intel-arc-a750-roc-oc-edition-8gb-gddr6-graphics-card",
-      "featured_v1": true,
-      "rigcheck_specs": {
-        "vram_gb": 8,
-        "chipset": "ARC A750",
-        "length_mm": 281,
-        "tdp_w": 225,
-        "recommended_psu_w": 650
-      },
-      "missing_fields": [],
-      "web_fill_source": "Sparkle datasheet 281x131x51, 650W+ PSU; Intel ARK TBP 225W",
-      "seller_slot": 1,
-      "builder_eligible": true
-    },
-    {
-      "category_target": "graphics-card",
       "name": "Unika Radeon RX 580 BLIZZARDS 8GD5 V2 8GB GDDR5 Graphics Card",
       "brand_guess": "Unika",
       "price_bdt": 16499,
@@ -19398,31 +19364,6 @@
     },
     {
       "category_target": "laptop",
-      "name": "Acer Aspire Lite AL15-53 Core i3 1315U 16GB RAM 512GB SSD 15.6 Inch IPS FHD Laptop",
-      "brand_guess": "Acer",
-      "price_bdt": 5,
-      "source_site": "techland",
-      "source_url": "https://www.techlandbd.com/acer-aspire-lite-al15-53-core-i3-1315u-16-inch-16gb-ram--laptop",
-      "offers_count": 1,
-      "image_reference_url": "https://www.techlandbd.com/cache/images/uploads/products/P0072612002/acer-laptop-aspire-lite-al15-53-cover.webp",
-      "image_status": "needs_licensed_image",
-      "image_keywords": "laptop Acer",
-      "description_draft": "Demo listing draft (team to edit): Acer Aspire Lite AL15-53 Core i3 1315U 16GB RAM 512GB SSD 15.6 Inch IPS FHD Laptop. Demo price and stock are illustrative; verify current specs before purchase.",
-      "specs_raw": {},
-      "specs_source_url": "https://www.techlandbd.com/acer-aspire-lite-al15-53-core-i3-1315u-16-inch-16gb-ram--laptop",
-      "featured_v1": false,
-      "rigcheck_specs": {
-        "cpu_model": "Acer Aspire Lite AL15-53 Core i3 1315U 16GB RAM 512GB SSD 15.6 Inch IPS FHD Lapt",
-        "ram_gb": 16,
-        "storage_gb": 512,
-        "display_inch": 15.6
-      },
-      "missing_fields": [],
-      "seller_slot": 2,
-      "builder_eligible": false
-    },
-    {
-      "category_target": "laptop",
       "name": "Acer Aspire Lite AL15-53 Intel Core i3 1315U 8GB RAM DDR4 512GB SSD 15.6 Inch FHD Display Steel Gray Laptop",
       "brand_guess": "Intel",
       "price_bdt": 73000,
@@ -21690,31 +21631,6 @@
       "missing_fields": [],
       "builder_eligible": false,
       "seller_slot": 1
-    },
-    {
-      "category_target": "laptop",
-      "name": "GIGABYTE EAGLE 9MJ Ryzen 5 7533HS 8GB RAM 512GB SSD RTX 4050 6GB GDDR6 16 Inch WUXGA Gaming Laptop",
-      "brand_guess": "Gigabyte",
-      "price_bdt": 6,
-      "source_site": "techland",
-      "source_url": "https://www.techlandbd.com/gigabyte-eagle-9mj-ryzen-5-7533hs-16-inch-wuxga-gaming-laptop",
-      "offers_count": 1,
-      "image_reference_url": "https://www.techlandbd.com/cache/images/uploads/products/P0322612002/gigabyte-laptop-eagle-9mj-cover.webp",
-      "image_status": "needs_licensed_image",
-      "image_keywords": "laptop Gigabyte",
-      "description_draft": "Demo listing draft (team to edit): GIGABYTE EAGLE 9MJ Ryzen 5 7533HS 8GB RAM 512GB SSD RTX 4050 6GB GDDR6 16 Inch WUXGA Gaming Laptop. Demo price and stock are illustrative; verify current specs before purchase.",
-      "specs_raw": {},
-      "specs_source_url": "https://www.techlandbd.com/gigabyte-eagle-9mj-ryzen-5-7533hs-16-inch-wuxga-gaming-laptop",
-      "featured_v1": false,
-      "rigcheck_specs": {
-        "cpu_model": "GIGABYTE EAGLE 9MJ Ryzen 5 7533HS 8GB RAM 512GB SSD RTX 4050 6GB GDDR6 16 Inch W",
-        "ram_gb": 8,
-        "storage_gb": 512,
-        "display_inch": 16.0
-      },
-      "missing_fields": [],
-      "seller_slot": 0,
-      "builder_eligible": false
     },
     {
       "category_target": "laptop",
@@ -33812,74 +33728,6 @@
       "missing_fields": [],
       "seller_slot": 2,
       "builder_eligible": true
-    },
-    {
-      "category_target": "motherboard",
-      "name": "MSI MAG B850 GAMING PLUS MAX WIFI DDR5 AM5 ATX Motherboard",
-      "brand_guess": "MSI",
-      "price_bdt": 5,
-      "source_site": "techland",
-      "source_url": "https://www.techlandbd.com/msi-mag-b850-gaming-plus-max-wifi-ddr5-am5-motherboard",
-      "offers_count": 1,
-      "image_reference_url": "https://www.techlandbd.com/cache/images/uploads/products/P0332611003/msi-motherboard-b850-gaming-plus-max-wifi-cover.webp",
-      "image_status": "needs_licensed_image",
-      "image_keywords": "motherboard MSI",
-      "description_draft": "Demo listing draft (team to edit): MSI MAG B850 GAMING PLUS MAX WIFI DDR5 AM5 ATX Motherboard. Demo price and stock are illustrative; verify current specs before purchase.",
-      "specs_raw": {
-        "Month": "Charges",
-        "12": "৳3,698",
-        "18": "৳4,915",
-        "24": "৳6,664",
-        "30": "৳7,129",
-        "36": "৳8,590"
-      },
-      "specs_source_url": "https://www.techlandbd.com/msi-mag-b850-gaming-plus-max-wifi-ddr5-am5-motherboard",
-      "featured_v1": false,
-      "rigcheck_specs": {
-        "socket": "AM5",
-        "ram_type": "DDR5",
-        "form_factor": "ATX",
-        "wifi": true,
-        "m2_slots": 3,
-        "sata_ports": 4
-      },
-      "missing_fields": [],
-      "builder_eligible": true,
-      "seller_slot": 3
-    },
-    {
-      "category_target": "motherboard",
-      "name": "MSI MAG X870E GAMING MAX WIFI AM5 ATX Motherboard",
-      "brand_guess": "MSI",
-      "price_bdt": 5,
-      "source_site": "techland",
-      "source_url": "https://www.techlandbd.com/msi-mag-x870e-gaming-max-wifi-am5-atx-motherboard",
-      "offers_count": 1,
-      "image_reference_url": "https://www.techlandbd.com/cache/images/uploads/products/P0332611005/msi-motherboard-mag-x870e-gaming-max-wifi-cover.webp",
-      "image_status": "needs_licensed_image",
-      "image_keywords": "motherboard MSI",
-      "description_draft": "Demo listing draft (team to edit): MSI MAG X870E GAMING MAX WIFI AM5 ATX Motherboard. Demo price and stock are illustrative; verify current specs before purchase.",
-      "specs_raw": {
-        "Month": "Charges",
-        "12": "৳4,689",
-        "18": "৳6,231",
-        "24": "৳8,449",
-        "30": "৳9,039",
-        "36": "৳10,891"
-      },
-      "specs_source_url": "https://www.techlandbd.com/msi-mag-x870e-gaming-max-wifi-am5-atx-motherboard",
-      "featured_v1": false,
-      "rigcheck_specs": {
-        "socket": "AM5",
-        "form_factor": "ATX",
-        "wifi": true,
-        "ram_type": "DDR5",
-        "m2_slots": 3,
-        "sata_ports": 4
-      },
-      "missing_fields": [],
-      "builder_eligible": true,
-      "seller_slot": 0
     },
     {
       "category_target": "motherboard",
@@ -47727,8 +47575,8 @@
       "category_target": "ram",
       "name": "Netac Shadow III 16GB DDR4 3200MHz Desktop RAM",
       "brand_guess": "Netac",
-      "price_bdt": 16,
-      "source_site": "techland",
+      "price_bdt": 15200,
+      "source_site": "startech",
       "source_url": "https://www.techlandbd.com/netac-shadow-iii-16gb-ddr4-3200mhz-desktop-ram",
       "offers_count": 2,
       "image_reference_url": "https://www.techlandbd.com/cache/images/uploads/products/P2102611001/netac-desktop-ram-shadow-iii-cover.webp",
@@ -47753,7 +47601,8 @@
       },
       "missing_fields": [],
       "seller_slot": 2,
-      "builder_eligible": true
+      "builder_eligible": true,
+      "price_fix_note": "replaced parse-artifact price from alternate offer"
     },
     {
       "category_target": "ram",

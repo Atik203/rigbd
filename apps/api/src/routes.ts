@@ -100,6 +100,14 @@ export function registerRoutes(app: Express): void {
     ok(res, { loggedOut: true });
   }));
 
+  // Public session probe: always 200, avoids noisy 401s in the browser console.
+  app.get("/api/v1/auth/session", wrap(async (req, res) => {
+    const userId = optionalUserId(req);
+    if (!userId) return ok(res, { user: null });
+    const [user] = await sql`select id, name, email, role, avatar_url from users where id = ${userId} and is_active = true`;
+    ok(res, { user: user ?? null });
+  }));
+
   app.get("/api/v1/auth/me", requireAuth, wrap(async (req, res) => {
     const [user] = await sql`
       select id, name, email, phone, role, avatar_url, is_active, created_at

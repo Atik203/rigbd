@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import { StripePaymentForm } from "@/components/stripe-payment-form";
 import { Button } from "@/components/ui/button";
-import { apiClient, type AddressView, type CartResult, type CheckoutResult } from "@/lib/api";
+import { apiClient, getSession, type AddressView, type CartResult, type CheckoutResult } from "@/lib/api";
 import { formatBDT } from "@/lib/format";
 
 export default function CheckoutPage() {
@@ -23,21 +23,23 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      apiClient<{ cart: CartResult }>("/api/v1/cart"),
-      apiClient<{ addresses: AddressView[] }>("/api/v1/users/me/addresses"),
-    ])
-      .then(([c, a]) => {
-        if (cancelled) return;
-        setCart(c.cart);
-        setAddresses(a.addresses);
-        const def = a.addresses.find((x) => x.is_default) ?? a.addresses[0];
-        if (def) setSelectedId(def.id);
-        else setUseNew(true);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load checkout");
-      });
+    (async () => {
+      const user = await getSession();
+      if (cancelled) return;
+      if (!user) throw new Error("Sign in to check out.");
+      const [c, a] = await Promise.all([
+        apiClient<{ cart: CartResult }>("/api/v1/cart"),
+        apiClient<{ addresses: AddressView[] }>("/api/v1/users/me/addresses"),
+      ]);
+      if (cancelled) return;
+      setCart(c.cart);
+      setAddresses(a.addresses);
+      const def = a.addresses.find((x) => x.is_default) ?? a.addresses[0];
+      if (def) setSelectedId(def.id);
+      else setUseNew(true);
+    })().catch((err) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : "Could not load checkout");
+    });
     return () => {
       cancelled = true;
     };
@@ -83,7 +85,9 @@ export default function CheckoutPage() {
   if (error && !cart) {
     return (
       <main className="mx-auto w-full max-w-2xl px-4 py-16 text-center">
-        <p className="text-muted-foreground">{error}</p>
+        <p className="label-mono text-primary">[ Checkout ]</p>
+        <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">CHECKOUT</h1>
+        <p className="mt-4 text-muted-foreground">{error}</p>
         <Link href="/login" className="mt-4 inline-block underline">Sign in</Link>
       </main>
     );
@@ -91,13 +95,14 @@ export default function CheckoutPage() {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
-      <h1 className="text-3xl font-bold tracking-tight">Checkout</h1>
+      <p className="label-mono text-primary">[ Checkout ]</p>
+      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">CHECKOUT</h1>
 
       {!cart ? (
         <p className="mt-6 text-muted-foreground">Loading…</p>
       ) : payment ? (
         <div className="mt-6 flex flex-col gap-4">
-          <p className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">
+          <p className="rounded-[var(--radius)] border border-success/50 bg-success/10 p-3 text-sm text-success">
             Order <strong>{payment.order.order_number}</strong> created — complete payment to confirm it.
           </p>
           {payment.payment.provider === "stripe" && payment.payment.clientSecret ? (
@@ -107,7 +112,7 @@ export default function CheckoutPage() {
               orderId={payment.order.id}
             />
           ) : (
-            <div className="rounded-lg border p-4">
+            <div className="rounded-[var(--radius)] border p-4">
               <p className="font-medium">Demo payment (mock provider)</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 No Stripe keys are configured, so this demo confirms payment instantly.
@@ -128,7 +133,7 @@ export default function CheckoutPage() {
         </p>
       ) : (
         <div className="mt-6 flex flex-col gap-6">
-          <section className="rounded-lg border p-4">
+          <section className="rounded-[var(--radius)] border p-4">
             <h2 className="font-semibold">Delivery address</h2>
             <div className="mt-3 flex flex-col gap-2">
               {addresses.map((a) => (
@@ -179,7 +184,7 @@ export default function CheckoutPage() {
             ) : null}
           </section>
 
-          <section className="rounded-lg border p-4">
+          <section className="rounded-[var(--radius)] border p-4">
             <h2 className="font-semibold">Order summary</h2>
             <ul className="mt-2 flex flex-col gap-1 text-sm">
               {cart.items.map((i) => (
