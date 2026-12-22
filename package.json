@@ -3,9 +3,11 @@
   "private": true,
   "packageManager": "pnpm@12.15.0",
   "scripts": {
+    "prepare": "pnpm --filter @rigbd/shared build",
     "dev:web": "pnpm --filter @rigbd/web dev",
     "dev:api": "pnpm --filter @rigbd/api dev",
-    "build": "pnpm --filter @rigbd/api build && pnpm --filter @rigbd/web build",
+    "build": "pnpm --filter @rigbd/shared build && pnpm --filter @rigbd/api build && pnpm --filter @rigbd/web build",
+    "seed": "pnpm --filter @rigbd/api seed",
     "typecheck": "pnpm --filter @rigbd/shared typecheck && pnpm --filter @rigbd/api typecheck && pnpm --filter @rigbd/web typecheck",
     "lint": "pnpm --filter @rigbd/web lint"
   }

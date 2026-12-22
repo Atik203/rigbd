@@ -1,16 +1,18 @@
 import cors from "cors";
-import dotenv from "dotenv";
-import express, { type NextFunction, type Request, type Response } from "express";
+import type { NextFunction, Request, Response } from "express";
+import express from "express";
 import helmet from "helmet";
+import { ZodError } from "zod";
 
-dotenv.config();
+import { env } from "./env";
+import { registerRoutes } from "./routes";
 
 export const app = express();
 
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+    origin: env.webOrigin,
     credentials: true,
   }),
 );
@@ -26,18 +28,27 @@ const health = (_req: Request, res: Response) => {
 app.get("/health", health);
 app.get("/api/v1/health", health);
 
+registerRoutes(app);
+
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ ok: false, error: { code: "NOT_FOUND", message: "Route not found" } });
 });
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      ok: false,
+      error: { code: "VALIDATION_ERROR", message: err.issues[0]?.message ?? "Validation failed" },
+    });
+    return;
+  }
+  console.error(err);
   res.status(500).json({ ok: false, error: { code: "INTERNAL_ERROR", message: err.message } });
 });
 
-const port = Number(process.env.PORT ?? 4000);
 if (require.main === module) {
-  app.listen(port, () => {
-    console.log(`rigbd-api listening on http://localhost:${port}`);
+  app.listen(env.port, () => {
+    console.log(`rigbd-api listening on http://localhost:${env.port}`);
   });
 }
