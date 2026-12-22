@@ -1,17 +1,13 @@
 # RigBd — Tech Shop & Custom PC Builder
 
-A full-stack multi-vendor tech shop (Next.js + Express + Supabase) whose flagship
-feature is a **Build Advisor**: describe a PC in plain language (English, Bangla or
-Banglish), confirm the extracted intent, and get a compatibility-verified build
-from real catalog parts. AI is scoped to one step — OpenAI intent extraction;
-selection, pricing and compatibility are deterministic code.
+A full-stack **single-vendor** tech shop (Next.js + Express + Supabase, StarTech-style: one company, RigBd, sells and ships everything) whose flagship feature is a **Build Advisor**: describe a PC in plain language (English, Bangla or Banglish), confirm the extracted intent, and get a compatibility-verified build from real catalog parts. AI is scoped to one step — OpenAI intent extraction with `gpt-6-luna`; selection, pricing and compatibility are deterministic code.
 
 **Live:** https://rigbd-web.vercel.app/
 
 Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a
-portfolio piece. See `docs/PROJECT_BLUEPRINT.md` for the full plan and decisions,
-`docs/ai-evaluation.md` for the extraction evaluation, and `docs/PROMPTS.md` for
-the core prompts log.
+portfolio piece. See `docs/PROJECT_BLUEPRINT.md` for the full plan and status icons,
+`ROADMAP.md` for what remains (including the Manual PC Builder), `docs/ai-evaluation.md`
+for the extraction evaluation, and `docs/PROMPTS.md` for the core prompts log.
 
 ## Stack
 
@@ -21,7 +17,7 @@ the core prompts log.
 | 3D / interactive | three.js + @react-three/fiber — lazy-mounted on capable desktops, SVG poster fallbacks |
 | API | Express 4 · TypeScript · Zod · postgres.js (Vercel serverless; Socket.IO chat planned) |
 | Database | Supabase Postgres — CLI migrations in `supabase/migrations/` |
-| AI | OpenAI API — intent extraction only (`LLM_PROVIDER=mock` for dev/CI) |
+| AI | OpenAI API — intent extraction only (`gpt-6-luna`; `LLM_PROVIDER=mock` for dev/CI) |
 | Payments | Stripe PaymentIntents + signed webhook (test mode) with a mock fallback |
 | Type | Hind Siliguri (Bangla + Latin), Saira Condensed (display), Rajdhani (numerals) |
 
@@ -30,13 +26,12 @@ the core prompts log.
 - **Storefront chrome** — category mega-menu header (PC Parts, Laptops & Monitors, Gaming Gear, Audio & Wearables), scoped search with keyboard-navigable suggestions, account menu, live cart badge, admin-managed top strip, mobile drawer + search overlay, deep footer.
 - **Home page** — admin-managed hero carousel, live value strip, 20-department grid, current-offers rail, Build Advisor band, product tabs (Top rated / New arrivals / Under ৳15,000), department spotlights, promo cards, brand grid, FAQ. The hero includes an interactive 3D exploded **RigBd mainboard** (poster fallback on mobile / reduced motion / no WebGL).
 - **Catalog** — 1,655 active products across 20 departments; department mastheads, sibling chips, sticky filter sidebar (search, department, brand, price presets, rating, stock), sort, active chips, pagination, offer filter (`deal=1`) and discount sort.
-- **Product pages** — zoomable gallery on a board-green stage, offer pricing with countdown, key-spec tiles, quantity stepper + add-to-cart, delivery/seller card, sticky in-page nav, highlights, **Spec Bench** for GPUs and monitors (scroll-synced 3D schematic built only from real specs + fit/PSU/PPI meters), category spec stories and buying guides for other departments, full grouped spec sheet (collapsible, copy, print), review summary + filters + star review form, compare table with similar products, related products, recently viewed, mobile buy bar.
-- **Merchandising & admin console** — `/admin` (role-guarded): dashboard, banner CRUD (hero slides, promo cards, top strip, schedule window, themes), offers (regular/sale price + optional end date, end/restore), product approvals, sellers, orders. 5 launch banners and 12 launch offers are seeded.
-- **Accounts** — register/login (bcrypt + httpOnly JWT cookie), profile, addresses; roles: customer, seller, admin.
-- **Cart & checkout** — server-side cart with stock caps; delivery ৳60 per seller, free over ৳50,000; per-seller sub-orders; Stripe PaymentIntent + webhook (idempotent), mock provider for offline dev.
-- **Orders** — order history, per-seller status timeline (`placed → confirmed → packed → shipped → out_for_delivery → delivered`), tracking code/courier, cancel with restock.
-- **Seller tools** — apply for a shop (admin approval), product CRUD with approval flow, stock updates, order status management.
-- **Build Advisor** — free-text request → OpenAI intent extraction (strict JSON schema, EN/BN/Banglish) → user-confirmed intent → deterministic beam builder (budget-share scoring, GPU brand filter, iGPU rule for office builds) → **RigCheck** (12 compatibility/stock/budget rules) → swap parts → add whole build to cart → public share link.
+- **Product pages** — zoomable gallery on a board-green stage, offer pricing with countdown, key-spec tiles, quantity stepper + add-to-cart, delivery card ("Sold and shipped by RigBd"), sticky in-page nav, highlights, **Spec Bench** for GPUs and monitors (scroll-synced 3D schematic built only from real specs + fit/PSU/PPI meters), category spec stories and buying guides for other departments, full grouped spec sheet (collapsible, copy, print), review summary + filters + star review form, compare table with similar products, related products, recently viewed, mobile buy bar.
+- **Merchandising & team console** — `/admin` (role-guarded): dashboard, banner CRUD (hero slides, promo cards, top strip, schedule window, themes), offers (regular/sale price + optional end date, end/restore), products moderation, **Orders & fulfilment** (confirm/pack/ship/deliver/cancel with restock), and **Team & roles** (admins create staff, manager or admin accounts, change roles, reset passwords, deactivate). 5 launch banners and 12 launch offers are seeded.
+- **Accounts & roles** — register/login (bcrypt + httpOnly JWT cookie), profile & address APIs; single-vendor roles **customer, staff, manager, admin**, verified from the database on every request so role changes and deactivation apply immediately.
+- **Cart & checkout** — server-side cart with stock caps; flat ৳60 delivery, free over ৳50,000; single RigBd order with internal fulfilment records; Stripe PaymentIntent + signed webhook (idempotent) with immediate payment reconcile + status polling; mock provider for offline dev.
+- **Orders** — order history, shipment status timeline (`placed → confirmed → packed → shipped → out_for_delivery → delivered`), tracking code/courier, cancel with restock; staff/manager/admin share the fulfilment queue at `/admin/orders`.
+- **Build Advisor** — free-text request → OpenAI intent extraction (strict JSON, EN/BN/Banglish, `gpt-6-luna`) → user-confirmed intent → deterministic beam builder (budget-share scoring, GPU brand filter, iGPU rule for office builds) → **RigCheck** (12 compatibility/stock/budget rules) → swap parts → add whole build to cart → public share link. The 30-scenario eval runs against the real model (`docs/ai-evaluation.md`). Manual PC Builder (StarTech-style part picker with live RigCheck) is the next flagship feature in `ROADMAP.md`.
 - **Design** — "solder-mask & silkscreen" v2: cool silkscreen canvas, deep board-green bands, copper actions, Rajdhani numerals, PCB motifs, light/dark toggle persisted without flash, keyboard accessible, reduced-motion aware.
 
 ## Repo structure
@@ -48,6 +43,7 @@ packages/shared/     Zod schemas + shared types (@rigbd/shared)
 supabase/            CLI config + SQL migrations (applied to the hosted project)
 research/            Collection/curation pipeline, seed catalog v3 (1,655 SKUs), summaries
 docs/                PROJECT_BLUEPRINT, ai-evaluation, PROMPTS (core prompts log)
+ROADMAP.md           What remains: Manual PC Builder, checkout/order polish, RBAC depth, QA/docs
 scripts/research/    Python research collectors/curators (not app runtime)
 ```
 
@@ -67,13 +63,16 @@ pnpm dev:api                 # http://localhost:4000/api/v1/health
 pnpm dev:web                 # http://localhost:3000
 ```
 
-Seeded accounts (passwords reset on re-seed):
+Seeded accounts (passwords reset on re-seed; demo only — see `ROADMAP.md` P0 for production hardening):
 
 | Role | Email | Password |
 |---|---|---|
 | Customer | `customer@rigbd.demo` | `Customer@1234` |
-| Admin | `admin@rigbd.demo` | `Admin@1234` |
-| Seller (4 shops) | `seller1..4@rigbd.demo` | `Seller@1234` |
+| Staff (fulfilment) | `staff@rigbd.demo` | `Staff@1234` |
+| Manager (catalog/merch/orders) | `manager@rigbd.demo` | `Manager@1234` |
+| Admin (everything + team) | `admin@rigbd.demo` | `Admin@1234` |
+
+RigBd is single-vendor: there are no external seller accounts. The older `seller1..4@rigbd.demo` accounts were converted to internal `staff` accounts by the single-vendor role migration. `.env.local` also stores the demo credentials under `DEMO_*` keys for local workflows.
 
 ## Useful commands
 
@@ -83,6 +82,7 @@ pnpm --filter @rigbd/web lint
 pnpm --filter @rigbd/api test   # RigCheck + builder unit tests (vitest)
 pnpm --filter @rigbd/api eval:ai  # 30-scenario intent-extraction eval → docs/ai-evaluation.md
 pnpm --filter @rigbd/api seed:merch  # banners, launch offers, category copy (idempotent)
+pnpm --filter @rigbd/api seed:team   # demo manager + staff team accounts (idempotent)
 pnpm build                      # shared → api → web
 pnpm --filter @rigbd/api exec tsx src/builds/simulate.ts   # simulate builds against the DB
 ```

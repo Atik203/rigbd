@@ -1,0 +1,300 @@
+# RigBd — Roadmap & Upgrade Plan
+
+> **Updated:** 23 Dec 2026 · **Scope:** single-vendor tech shop (StarTech.com.bd model) — one company, RigBd, sells and ships all inventory.
+> This roadmap tracks everything beyond the current release: fixes first, then the flagship Build Advisor + Manual PC Builder, roles/team operations, page-by-page polish and platform hardening.
+
+**Status legend:** ✅ Done & verified · 🟡 Partial / usable with gaps · ⛔ Not built · 🧭 Planned · 🔁 Superseded / retired
+**Priority:** P0 now · P1 next · P2 later / nice to have · **Effort:** S ≤ 1 day · M 2–4 days · L 1–2 weeks
+
+Companion docs: [Blueprint with status icons](docs/PROJECT_BLUEPRINT.md) · [Architecture](docs/PROJECT_BLUEPRINT.md#7-architecture--tech-stack) · [AI evaluation](docs/ai-evaluation.md) · [Prompts log](docs/PROMPTS.md)
+
+---
+
+## 1. Where we are now
+
+RigBd is live at **https://rigbd-web.vercel.app/** with the storefront redesign v2, Spec Bench 3D (GPU/monitor), admin merchandising console and Build Advisor. On 23 Dec 2026 the store was corrected to **single-vendor** (no external sellers), roles were changed to `customer / staff / manager / admin`, and Stripe confirmation was made immediate.
+
+| Area | Status | Done now | Main gap |
+|---|---|---|---|
+| Storefront v2 (home, catalog, PDP, header, footer) | 🟡 ~90% | v2 design system, mega menu, search suggestions, interactive PDP, Spec Bench 3D | Search is `ILIKE`; no `robots.txt`/`sitemap.xml`; 403 hotlink images |
+| Cart | ✅ ~95% | Server cart, qty/stock caps, live badge, flat ৳60 delivery, single-vendor copy | Remove has no undo; out-of-stock line edge cases |
+| Checkout & payment | 🟡 ~80% | Stripe PaymentIntent + webhook, mock provider, atomic stock, instant reconcile + polling | Checkout page legacy UI/no `<form>`; no resume-pay; no invoice PDF; refunds not sent to Stripe |
+| Orders & fulfilment | 🟡 ~70% | Order history, detail, tracking codes, staff fulfilment queue with valid transitions + cancel/restock | Legacy order UI, no dated timeline, no invoice/packing slip, no filters/pagination |
+| Roles & team | 🟡 ~65% | `customer/staff/manager/admin`, DB-checked auth on every request, `/admin/users` create/role/reset/deactivate, seeded staff/manager | No audit log, no granular permission map, no self-service password reset |
+| Admin console | 🟡 ~70% | Dashboard, banners CRUD, offers, product moderation, orders & fulfilment, team & roles | No categories/spec templates, reviews moderation, support inbox, AI runs, analytics |
+| Build Advisor (AI) | 🟡 ~75% | Scoped AI extraction (now `gpt-6-luna`), guided form, deterministic builder + RigCheck, swaps, share, add-all-to-cart; real-model eval run (30 scenarios) | No Manual PC Builder, no live part checker, no My Builds, no rate limit, prompt v1 only |
+| Manual PC Builder (StarTech-style) | ⛔ 0% | — | **Flagship gap — see §2** |
+| AI evaluation & guardrails | 🟡 ~55% | 30 scenarios, real `gpt-6-luna` run: budget 100% (28/28), use 97% (28/29), Bangla/Banglish 100% (5/5) | No latency/tokens/cost metrics, no v2 prompt, no CI gate, no rate limit |
+| Messaging / realtime | ⛔ ~5% | Tables exist (`conversations`, `messages`, `message_reads`) | No API, no UI, no realtime transport (API runs on Vercel serverless) |
+| Testing & CI | 🟡 ~35% | Typecheck, lint, build, 7 RigCheck unit tests; CI green | No API integration tests, no E2E, CI doesn't run lint/eval |
+| Docs & deliverables | 🟡 ~45% | README, blueprint, PROMPTS, real eval, this roadmap | ARCHITECTURE.md, DEMO_SCRIPT.md, DATA_SOURCES.md, slides, video, portfolio pack |
+| Images & licensing | 🟡 ~20% | Branded fallback on 403/404 | 1,610 products hotlink external images, 0 in Supabase Storage, 45 missing |
+
+**Overall:** roughly **70%** of the original blueprint + redesign extras is done and live; the biggest missing verticals are the **Manual PC Builder**, **ops/admin depth**, **checkout/order polish**, **messaging**, **real QA coverage** and **submission deliverables**.
+
+### Verified on 23 Dec 2026
+
+- `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, API tests (7/7), `pnpm build` pass.
+- Production smoke: home, catalog (+ filters), GPU/monitor/laptop PDPs, 404s, Build Advisor, login/register, cart→checkout, admin console, seller/staff fulfilment, auth redirects and API probes all return expected status.
+- Known production misses at audit time: `robots.txt` and `sitemap.xml` return 404; Stripe confirm→"Paid" lag fixed in code (immediate reconcile + polling); production model env corrected to `gpt-6-luna`.
+- Real-model AI evaluation (`gpt-6-luna`, 30 scenarios): written to [docs/ai-evaluation.md](docs/ai-evaluation.md).
+- Single-vendor role migration applied to hosted DB: `seller` → `staff`; manager/staff demo accounts seeded; DB-checked auth rejects deactivated accounts immediately.
+
+---
+
+## 2. Flagship: Manual PC Builder + Build Advisor v2
+
+### 2.1 Reference: how StarTech's PC Builder works (observed 23 Dec 2026)
+
+Source: `https://www.startech.com.bd/tool/pc_builder` (own copy and UX observations only — no assets or text reused).
+
+- **Component slots:** Core Components — CPU*, CPU Cooler, Motherboard*, RAM*, Storage*, Graphics Card, Power Supply, Casing*; Peripherals & Others — Monitor, Casing Cooler, Keyboard, Mouse, Speaker, Headphone, Wi-Fi adapter/LAN, etc. (* = required).
+- **Choosing a part:** every slot has a **Choose** button that opens a dedicated chooser (`/choose?component_id=…`) with **category-specific facets** (for CPU: price slider, generation, series, socket, cores, threads, clock speed, cache), free-text search, sort and an **Add** button per product.
+- **Sticky build bar:** "Hide Unconfigured Components", **Estimated Wattage**, total price, item count, **Add to Cart**, Save, Print, Screenshot.
+- **Takeaway:** users expect a step-by-step, filterable picker per component with a running total and add-all-to-cart — and they expect compatibility guards so they cannot buy mismatched parts.
+
+### 2.2 What RigBd has vs what to build
+
+| Capability | Today | Target |
+|---|---|---|
+| Describe in Bangla/English → AI intent → build | ✅ works (`gpt-6-luna` after 23 Dec fix) | Keep; improve prompt + evaluation + no raw model names in UI |
+| Guided budget form | ✅ works | Same shared "Build Sheet" |
+| Manual pick part-by-part | ⛔ missing | **`/pc-builder`** with slots, chooser, live RigCheck |
+| Live compatibility while choosing | 🟡 only after build/swap | Per-rule checklist + candidate annotations |
+| Estimated wattage / PSU headroom | 🟡 builder-only | Live meter in builder bar |
+| Saved builds UI | 🟡 API exists (`GET /me/builds`) | `/account/builds` with rename/share/delete/add-to-cart |
+| Swap suggestions | 🟡 text list, no images | Image, price delta, "why compatible", budget impact |
+| Share build | 🟡 public page exists, no copy-link/remix | Copy link, visibility toggle, remix into builder |
+| Rate limits / cost controls on AI | ⛔ missing | Per-user limits, token logging, fail-closed fallback |
+
+### 2.3 Manual PC Builder — target UX
+
+**Route:** `/pc-builder` (public to use, sign-in only to save / add to cart). Optional entry points: "Build your own" in header Build Advisor menu, PDP button **"Build around this part"** (pins that product into its slot), empty state of Build Advisor, share pages ("Remix this build").
+
+1. **Slot rail** — ordered required/optional slots: Processor*, Motherboard*, RAM*, Storage*, Graphics Card (required for gaming/editing/streaming/3D; optional for office), Power Supply*, Case*, CPU Cooler (optional if CPU includes one). Each slot shows selected part card (image, name, key specs, price, stock), "Choose / Change" and a remove button. Empty slots show "Choose processor" plus one-line guidance.
+2. **Part chooser** — inline drawer or route `/pc-builder/choose/[category]`:
+   - Search + sort (price asc/desc, rating, newest) + pagination.
+   - Category-driven filters generated from `categories.spec_schema` (CPU: socket, cores, TDP, iGPU; motherboard: socket, form factor, RAM type, M.2 slots; RAM: type, capacity, speed; GPU: VRAM, length, TDP, recommended PSU; case: form factor support, max GPU length, cooler height; PSU: wattage, efficiency; storage: kind, capacity; cooler: socket, kind, height).
+   - **"Compatible with current build" toggle ON by default**; incompatible candidates are hidden or disabled with a one-line reason ("Needs AM5 socket — your CPU is LGA1700").
+   - Product rows: image, name, brand, 2–3 key spec chips, price/regular price, stock, **Add** button; "Why it fits" details expander.
+   - Server annotates candidates with compatibility from the RigCheck engine (never client-side guesses).
+3. **Sticky build bar** (bottom on mobile, right rail on desktop): running total, item count, optional budget gauge, **estimated load watts** (`ceil((CPU TDP + GPU TDP) × 1.4)` and GPU recommended PSU), RigCheck status ("3 checks passed · 2 need attention · 2 parts to choose"), **Save build**, **Share** (when signed in), **Add all to cart** (disabled until required parts present, all in stock, RigCheck passes; inline explanation of the blocker).
+4. **Live RigCheck panel** — rule-by-rule list (C1–C12) with pass / fail / pending: socket, RAM type, form factor, GPU clearance, cooler socket + height/radiator, PSU wattage + GPU recommendation, PSU form factor, storage interface, required parts, stock, budget. Each failure gives the fix ("Change PSU to at least 650W or pick a lower-TDP GPU").
+5. **Persistence & handoff** — draft kept in `localStorage` + serialisable URL param hash (`?parts=cpuId,moboId,…`); sign-in prompt preserves the build (`/login?next=/pc-builder&build=…` or save draft in sessionStorage). Save creates a build (source = `manual`); share makes it public at `/build/[slug]`; "Remix" opens the manual builder with those parts; "Ask AI to improve this" can prefill Build Advisor intent.
+
+### 2.4 Manual PC Builder — backend changes
+
+| Change | Detail | Effort |
+|---|---|---|
+| Structured RigCheck | Add `checkBuildDetailed(parts, opts)` in `apps/api/src/builds/rigcheck.ts` returning `{ id, rule, title, status: "pass"\|"fail"\|"pending"\|"info", message, categories }[]` + `{ ok, missing, total, estimatedWattage, recommendedPsuW }`. `validateBuild` stays as a thin wrapper so existing builder/swap behaviour is unchanged. | S–M |
+| `POST /api/v1/builds/check` | Auth optional. Body `{ items: { processor?: id, motherboard?: id, … }, requireGpu?: boolean, budgetBdt?: number }`. Returns checks, missing required categories, totals, wattage, per-item stock/price. Used by slot rail + bar. | M |
+| `POST /api/v1/builds/parts` | Auth optional. Body `{ category, selected: {…id map}, q?, brand?, sort?, page?, pageSize?, compatibleOnly?, inStock? }`. Returns `{ items: product & { compatible, reasons[] }, total, page, pageSize, facets }`. Reuses catalog queries + spec-filter allowlist. | M |
+| `POST /api/v1/builds/manual` | Auth required. Body `{ items, title?, isPublic?, intentSummary? }`. Re-validates with `checkBuildDetailed` (must pass), saves `builds` + `build_items` with `source='manual'`, does **not** write a fake `ai_runs` row. Returns build. | S–M |
+| Extend `builds` | Add `source` (`ai` \| `guided` \| `manual`), optional `pinned_product_id`; UI shows badge. Migration additive. | S |
+| `POST /builds/:id/add-to-cart` | Re-validate visibility/stock, reject if any item inactive/unapproved/out of stock, return `{ cart, skipped? }`; emit cart-change on client (done for Build Advisor). | S |
+| Builds list & duplicate | `GET /me/builds?cursor`, `PATCH /builds/:id` already supports title/isPublic; add `POST /builds/:id/duplicate` (to remix/modify) + My Builds page. | S–M |
+| Catalog filters | Support spec-range filters (e.g., `spec.wattage >= 650`, `spec.socket = AM5`) via a safe allowlist per category; cache facet counts. | M–L |
+
+### 2.5 Build Advisor v2 (AI) — improvements
+
+**Done 23 Dec:** provider compatible with `gpt-6-luna` (`max_completion_tokens`, no fixed temperature for gpt-5+/gpt-6 models), production env set to `gpt-6-luna`, raw vendor model name no longer shown in the advisor UI, eval script loads env and executed against the real model (30/30 scenarios).
+
+**Next:**
+
+| Item | Detail | Pri / Effort |
+|---|---|---|
+| Prompt v2 | Add explicit rules for multi-use phrasing ("gaming + editing" → primary + notes), monitor/peripherals exclusion, budget sanity ranges (5,000–2,000,000 BDT), avoid-brands, form-factor synonyms, Bangla/Banglish currency variants, injection-resistance examples. Store under `apps/api/src/ai/prompts/v2.ts` and bump `PROMPT_VERSION`. | P1 · M |
+| Strict structured outputs | Prefer `json_schema` strict response format (fallback to `json_object` + Zod when unsupported); keep enum constraints & missing-field logic. | P1 · S–M |
+| Eval v2 report | Record latency p50/p95, token usage/cost per scenario, schema-validity rate, preference precision/F1, error taxonomy, per-prompt-version and per-model comparison table in `docs/ai-evaluation.md`; add v1→v2→v3 log in `docs/PROMPTS.md`; run mock eval in CI (gate ≥ 90% budget, 100% schema). | P1 · M |
+| Guardrails & cost | Per-user rate limit (e.g., 10 extracts / 10 min), daily cap, OpenAI timeout 25s, log `ai_runs.user_id`, `token_usage`, `validation_errors`; never trust client-supplied `model`/`promptVersion` (server records them). | P1 · S–M |
+| UX polish | Humanise `missingFields` labels, warning-aware RigCheck badge (don't say "passed" when over-budget warning exists), image-rich swap list with reasons, "My builds" link, `<title>` metadata wrapper; show confidence as a simple bar; remove dead ends for guest users (login keeps `next`). | P1 · M |
+| Handoff | "Convert to manual builder" on any AI build; "Build around this part" from PDP pins the product into `/pc-builder`; `?pin=<slug>` support for AI builder. | P1 · S–M |
+| Deterministic builder | Use stated resolution target and rating in scoring (currently only partially used), expose per-part reasons in manual phase, simulate across budgets in CI. | P2 · M |
+
+### 2.6 Acceptance criteria (flagship)
+
+- A signed-out visitor can build a complete compatible PC manually at `/pc-builder`, see live RigCheck results and estimated wattage, and is prompted to sign in without losing the build.
+- Incompatible parts cannot be added unless the user explicitly picks a "show incompatible" filter — and then **Add** stays disabled with a reason.
+- "Add all to cart" works for both AI and manual builds, syncs the header cart badge, and fails clearly on stock/price changes.
+- Saved builds appear in `/account/builds`; share links work for private owner and public visitors; "Remix" reopens the builder with parts.
+- Build Advisor returns structured intent with `gpt-6-luna` without exposing model internals; eval report shows real-model metrics and prompt versions.
+- RigCheck unit tests cover every rule (C1–C12), partial builds, and every base category combination.
+
+---
+
+## 3. Roles, team & operations (single-vendor)
+
+### 3.1 Completed 23 Dec 2026 (verified)
+
+- ✅ Role migration `20261223120000_single_vendor_roles.sql`: `customer / staff / manager / admin`; legacy `seller` users mapped to `staff`; hosted DB updated.
+- ✅ `requireAuth` now reloads the user from DB each request → role changes/deactivation take effect immediately (verified: deactivated account got 401 on next call; logged-in token rejected).
+- ✅ `/admin/users` API (list/create/PATCH role+active/reset password, admin-only), guard against self-demotion and removing last active admin.
+- ✅ `/admin/users` page: create staff/manager/admin, change role, deactivate, reset password; Team / Customers tabs.
+- ✅ Admin console access for staff (fulfilment queue), manager (dashboard, products, offers, banners, orders), admin (all + team & roles); nav filtered by role; staff redirected to `/admin/orders`.
+- ✅ Fulfilment API/UI `/admin/fulfilment`: all sub-orders as one RigBd queue, valid transitions, tracking required to ship, cancel restocks.
+- ✅ Demo accounts seeded (`manager@rigbd.demo / Manager@1234`, `staff@rigbd.demo / Staff@1234`); `.env.local` now lists demo credentials for every role (`DEMO_*`).
+- ✅ Removed seller/multi-vendor surfaces: top-strip/footer/account "Sell on RigBd", seller apply/orders pages redirect, `/admin/sellers` → `/admin/users`, "Sold by RigBd" copy, flat ৳60 delivery, register copy.
+
+### 3.2 Target role model
+
+| Capability / area | Customer | Staff | Manager | Admin |
+|---|---|---|---|---|
+| Shop, cart, own orders/builds, reviews | ✅ | ✅ | ✅ | ✅ |
+| Console access | — | `/admin/orders` | all except Team & roles | all |
+| Orders: view, confirm, pack, ship, deliver, cancel/restock | — | ✅ | ✅ | ✅ |
+| Refunds / returns approval | — | request | ✅ (planned) | ✅ |
+| Products, offers, banners | — | — | ✅ | ✅ |
+| Catalog categories & spec templates | — | — | ✅ (planned) | ✅ |
+| Customers lookup (PII-scoped) | — | limited (ship-to only) | ✅ (planned) | ✅ |
+| Team & roles: create/edit/deactivate/reset password | — | — | — | ✅ |
+| Audit log & settings | — | own actions | read | ✅ |
+
+**Next role/ops work:**
+- P0: `audit_logs` table + helper writing actor/action/entity/before/after for every team/admin mutation; rotate or disable the published seeded admin password on production (or restrict demo credentials to a local seed flag).
+- P0: shared `permissions.ts` in `@rigbd/shared` + `requirePermission()` middleware; `/auth/session` returns permissions; page-level guards (not just layout) for each console section.
+- P1: staff self-service password change + admin forgot/reset password flow; login rate limiting; optional short-lived tokens/refresh rotation.
+- P1: retire legacy `sellers` table + `products.seller_id`/`sub_orders.seller_id` grouping in a staged migration (keep internal "RigBd" house record until then); one fulfilment record per order.
+- P1: admin order detail page (inside console) with buyer/address/items/payment/timeline/internal notes/print invoice/packing slip; filters, search, pagination.
+- P1: products workspace: edit name/brand/description/price/stock/specs from `categories.spec_schema`, publish/unpublish, bulk stock/price; image uploads to Supabase Storage.
+- P2: categories & spec-template CRUD; review moderation; support inbox; AI runs dashboard; analytics; settings; optional `super_admin` tier.
+
+---
+
+## 4. Page-by-page polish map (from the four role audits)
+
+### 4.1 Customer commerce (cart → checkout → payment → orders → invoices)
+
+| Page | Current | Upgrade | Pri / Effort |
+|---|---|---|---|
+| Cart (`/cart`) | v2 design, qty/remove, flat delivery copy ✅ | Group/estimate delivery, remove undo, low-stock/out-of-stock states, skeleton, retry | P1 · S |
+| Checkout (`/checkout`) | Legacy visual, no `<form>`, placeholder-only inputs, summary lost during payment, no resume | Full v2 rebuild: 3-step rail (Address → Review & pay → Confirmation), labelled fields + district select + inline validation, sticky order summary on all steps, trust/payment badges, single error region, `/login?next=/checkout`; wrap in `<form>` | P0 · M–L |
+| Stripe form | Appearance aligned to tokens ✅, sync not blocking navigation ✅ | Credit-card icons, 3DS/pending/failed states, retry, “Pay BDT X” CTA, dark-mode appearance, preload Stripe.js on mount | P1 · S–M |
+| Order confirmation | Only a small banner on order page | Dedicated success state (paid / processing / failed), receipt summary, ETA, next steps, Download invoice, continue shopping; handle 3DS return + pending webhook | P1 · M |
+| Orders list (`/orders`) | Legacy simple cards | v2 cards with item thumbnails, payment + fulfilment status, filters/search, pagination/“show more”, reorder, invoice link, skeletons; fix API N+1 (`loadOrder` per row) | P1 · M |
+| Order detail (`/orders/[id]`) | Legacy progress bar, single address line, cancel without confirm | Dated per-step timeline (add `order_events` table), ETA, courier tracking link/copy, full address, unit prices/specs, payment ref, **Download invoice PDF**, Reorder, “Pay now” for unpaid, cancel confirmation modal with reason | P1 · L |
+| Invoice PDF | ⛔ missing | `GET /api/v1/orders/:id/invoice` (owner/staff/manager/admin) → `application/pdf` via `pdf-lib` + Unicode font (৳ renders), A4, order/paid dates, buyer + shipping, items/prices/qty, subtotal/delivery/total, payment status/ref, RigBd company block, PAID/UNPAID/REFUNDED stamp; download buttons on order + confirmation pages; automated `%PDF` + totals test | P1 · M |
+| Cancel / refund / returns | Marks `refunded` without calling Stripe; no return flow | Real Stripe cancel/refund with idempotency + webhook-driven status; return/RMA request flow after delivery | P1 · M–L |
+
+### 4.2 Customer account, auth & content
+
+| Page | Upgrade | Pri / Effort |
+|---|---|---|
+| Login / Register | `next` preserved through links; role-aware landing (staff/manager/admin → console); `autoComplete`, live errors (`role="alert"`), show/hide password, safe `next` validation, already-signed-in redirect, v2 layout | P0 · M |
+| Forgot / Reset password | New pages + APIs (email delivery via Resend/Postmark or admin-assisted reset initially) | P1 · M |
+| Account center `/account` | Server-guarded layout + Overview, Profile (name/phone/avatar), Security (change password), Addresses CRUD (auto-default first, promote on delete), My Builds, Wishlist, saved offers | P1 · M–L |
+| Build Advisor / `/build/[slug]` | Metadata + OG, warning-aware badge, ordered parts, copy-link/remix, My Builds nav, humanised labels, remove raw `budgetBdt` text | P1 · M |
+| Search | `/catalog?q=` heading shows “Results for …”, preserves `q` on clear/empty, dynamic metadata (`noindex` for query pages) or dedicated `/search` | P1 · S–M |
+| Trust & policy pages | `/about`, `/contact` (form + API), `/shipping-returns`, `/warranty`, `/privacy`, `/terms`; link from footer, PDP trust bullets and checkout | P1 · M |
+| Error/loading/empty states | `app/error.tsx`, `global-error.tsx`, route `loading.tsx` skeletons (catalog/PDP/orders/admin/account), 404 with search + Build Advisor; `getSession` distinguishes outage from logged-out | P0 · M |
+| Header/account/mobile/footer | Role-aware console links ✅; add Account/Addresses/My Builds/Help links, preserve `next` on sign-in CTAs, dark-mode search input contrast bug, accessible menu attributes, toast system for actions | P0/P1 · M |
+| SEO | `metadataBase`, OG/Twitter images, canonical URLs, `app/robots.ts`, `app/sitemap.ts` (+ product/category URLs), page-level metadata for client pages via server wrappers, Organization/WebSite/FAQ JSON-LD, fix hardcoded `SITE_URL` | P0 · S–M |
+| PDP extras | Link “Sold and shipped by RigBd” info to shipping/warranty pages, verified-purchase review gating, wishlist/share, visible stock state | P1 · S–M |
+
+### 4.3 Internal fulfilment & admin console
+
+| Page | Upgrade | Pri / Effort |
+|---|---|---|
+| Admin dashboard | Role-aware KPIs/alerts; remove legacy seller copy ✅; charts (7/30-day revenue/orders), queue shortcuts, skeletons | P1 · M |
+| Orders & fulfilment (`/admin/orders`) | v1 queue live ✅; add filters/date range/pagination, dedicated detail view, internal notes, invoice/packing slip print, bulk actions, order events | P1 · M–L |
+| Products (`/admin/products`) | Pending/approved/rejected tabs + offer control live; add edit form driven by `spec_schema`, image management (Storage upload), bulk price/stock, archive/restore, audit | P1 · L |
+| Offers / Banners | CRUD + preview live; pagination/filters, image upload instead of URL-only, audit log, theme preview using tokens | P1 · S–M |
+| Team & roles (`/admin/users`) | v1 live ✅; add search/pagination, audit trail, last-login, invite/email, optional permissions map UI | P1 · S–M |
+| Catalog categories | ⛔ missing: list/edit categories, `spec_schema` editor, ordering | P1 · M |
+| Reviews moderation | ⛔ missing: list/filter/hide, reply, purchase-verified flag | P1 · S–M |
+| Support inbox | ⛔ missing: conversations list/thread/reply (needs messaging backend) | P1 · L |
+| AI runs | ⛔ missing: table of extractions (model, prompt version, schema ok, latency, tokens), filter/summary | P2 · S–M |
+| Audit log / Settings | ⛔ missing: actor/action/entity timeline; store settings (delivery fee, thresholds, support info) | P2 · M |
+
+### 4.4 Internal ops UX direction
+
+- Use the existing chrome sidebar pattern (`AdminShell`) with role-filtered nav, section labels and role chip; keep `prefetch={false}` on gated links.
+- Cards over tables on mobile; filter pill bars + search consistent across lists; skeleton loaders; inline edit panels with `aria-live` feedback.
+- Reuse primitives from `components/admin/ui.tsx`; add shared `Table`, `FilterBar`, `Dialog` (focus-trap) primitives before building more pages.
+- All destructive actions require confirmation dialogs (cancel order, cancel shipment, delete banner, reject product, deactivate team member).
+
+---
+
+## 5. Backend, data & security backlog
+
+### P0 — before public launch
+- **Secrets & seed safety:** rotate or disable the published seeded admin password on production; add `ALLOW_DEMO_SEED` guard so `seed`/`seed:team` never reset production passwords/roles silently; remove live passwords from public README or restrict to local-only demo. `.env.local` (gitignored) lists `DEMO_*` accounts for local testing only.
+- **Payments fail-closed:** `PAYMENT_PROVIDER` must be explicit in production; `mock` fallback only when `NODE_ENV !== production`. Guard `/payments/mock/confirm` accordingly.
+- **Webhook hardening:** try/catch (Express 4 async), verify `amount`, `currency`, `metadata.order_id` vs `payment_ref`; handle `payment_intent.payment_failed`, `charge.refunded`; event-id dedupe table.
+- **Abuse controls:** rate limit login/register/AI extract/password reset; add request timeouts on outbound Stripe/OpenAI calls.
+- **Reviews integrity:** require a delivered order item, one review per user/product, add moderation status.
+- **Input safety:** UUID validation for `:id` params (avoid 500s), sanitize error handler (no raw PG/Stripe messages), validate admin/seller-facing lookup shapes.
+
+### P1 — production-grade
+- **Payments recovery:** idempotency keys on checkout/PaymentIntent create; do not clear cart before payment intent exists (or allow resume); `POST /orders/:id/pay` to recreate PI; lock order rows for cancel/refund; real Stripe cancel/refund.
+- **Query performance:** replace `loadOrder` N+1 loops with `json_agg` joins (`GET /orders`, `/me/builds`, fulfilment queue); paginate all admin lists; optimize home fan-out (9 parallel API calls) with cached public endpoints/tagged revalidation instead of blanket `no-store`.
+- **DB scaling:** document and test Supavisor session/transaction pooler options; keep `serializeSql` invariant; add staging plan to move off `max:1` queue if traffic grows.
+- **Health & config:** `/health` performs `pingDb()`; validate env at boot (Zod); don't crash health when `DATABASE_URL` missing in non-critical routes.
+- **Caching & regions:** move Vercel web functions to `sin1` (currently `iad1` while API is `sin1`/DB `ap-southeast-1` — adds TTFB); use `next: { revalidate }` / tags for catalog/merch data.
+- **Observability:** structured request logs with request ids, Sentry (or equivalent) for web + API, Vercel Analytics, AI latency/cost logging, uptime checks.
+- **Uploads:** `POST /uploads` → Supabase Storage bucket `product-images` (MIME/size/count validation, staff/manager/admin only), replace hotlinked reference images with licensed assets.
+- **Realtime messaging:** decide host — Vercel serverless cannot hold Socket.IO; pragmatic path: polling/SSE notification feed + support inbox API, or move API to a long-lived Node host (Render/Railway/Fly) for Socket.IO.
+
+### P2 — scale & polish
+- Refresh-token rotation/token versioning, logout revocation, 2FA for admin, password strength checks, account sessions list.
+- Stock reservation/inventory ledger, low-stock alerts, price history snapshots (also feeds future forecasting).
+- Compare & wishlist tables/APIs; verified-purchase badges; product Q&A.
+- Automated a11y (axe) + Lighthouse budgets in CI; bundle budget for 3D chunks; CSP/security headers on web; dependency audit/Dependabot/CodeQL.
+
+---
+
+## 6. QA, documentation & submission readiness
+
+| Item | Status | Action |
+|---|---|---|
+| Unit tests | 🟡 7 RigCheck tests | Add tests for C3/C5/C6/C8/C9/C10, partial builds, builder brand/use cases, detailed check responses |
+| API integration tests | ⛔ | Vitest + Supertest against test DB for auth/authz matrix (customer vs staff vs manager vs admin), cart/checkout/webhook idempotency, builds check/manual/add-to-cart |
+| E2E | ⛔ | Playwright smoke: login → catalog → PDP → cart → checkout (mock provider) → order; Build Advisor; Manual builder; admin team create/deactivate |
+| CI | 🟡 typecheck/build/7 tests | Add web lint, API tests, mock eval gate, optional Playwright job; AI eval script as CI artifact |
+| AI evaluation | 🟡 real `gpt-6-luna` run done | Add latency/tokens/F1/error taxonomy, v2 prompt comparison, per-model table; keep generated report in docs |
+| `docs/ARCHITECTURE.md` | ⛔ | As-built diagram (web/API/Vercel/Supabase/Stripe/OpenAI), auth, payments, RigCheck, data flow, failure modes |
+| `docs/DEMO_SCRIPT.md` | ⛔ | 3-min live demo script: Build Advisor (BN/EN), Manual builder RigCheck, swap, add to cart, checkout → order/invoice, staff fulfilment, admin team/offers |
+| `docs/DATA_SOURCES.md` | ⛔ | Research method, robots/rate limits, rewriting, image licensing status + attribution, price snapshots |
+| `scripts/backup.ts` | ⛔ | Export schema + key tables (or pg_dump wrapper), restore runbook, documented Supabase backup/PITR |
+| README | 🟡 | Add architecture diagram, screenshots/GIF, evaluation summary, test commands, single-vendor roles, roadmap link; remove live admin password |
+| Screenshots / slides / video | ⛔ | Capture v2 home, PDP, Spec Bench, Build Advisor, Manual builder, staff queue, admin team, invoice; slide deck + demo video |
+| Portfolio evidence pack | ⛔ | Case study linking artifacts: prompt/model matrix, eval report, error taxonomy, injection probes, `ai_runs` sample, latency/cost, clean-clone proof, contribution split |
+| Repo hygiene | 🟡 | Make repo public at submission; align default branch with `production`; fix CONTRIBUTING/SECURITY branch wording; add `API_INTERNAL_URL` to `.env.example` |
+
+---
+
+## 7. Beyond-parity ideas (differentiators)
+
+1. **RigCheck as a service** — embeddable compatibility widget/API for BD PC communities & small shops; inbound distribution and portfolio evidence.
+2. **Community build gallery** — public builds filtered by budget/use case with “Remix in builder” (UGC + long-tail SEO).
+3. **Price history & drop alerts** — snapshot `products.price` on change; sparkline on PDP; email/notification alerts.
+4. **Smart compare tray** — compare 2–4 products across any category using `spec_schema`, shareable URL.
+5. **Verified reviews + Q&A** — purchase-gated reviews, “Was this helpful?”, seller (RigBd) replies.
+6. **Bangla voice Build Advisor** — speech-to-text/text-to-speech with Banglish benchmarks and abstention eval.
+7. **3D compatibility configurator** — extend Spec Bench into “will my GPU fit this case?” clearance animation using real specs.
+8. **Bulk / corporate quote flow** — cart → request quote with company details and VAT fields (no tax engine needed for v1).
+9. **Warranty & RMA tracking** — claim per order item with status timeline; builds trust after purchase.
+10. **Post-course ML (gated, blueprint §15):** RAG “why this part?” over verified specs/reviews with citation faithfulness gate; learned builder ranker trained on swaps/checkout outcomes (offline NDCG gate); bounded support agent with typed tools + human approval. No ML claim without an eval artifact.
+
+---
+
+## 8. Suggested execution order
+
+| Sprint | Theme | Exit criteria |
+|---|---|---|
+| **0 — Done / hotfix** (now) | `gpt-6-luna` fix + real eval; Stripe instant reconcile + polling; single-vendor role migration + DB-checked auth; `/admin/users` + fulfilment queue; flat delivery + copy cleanup; demo creds in `.env.local` | Verified locally; deploy to production and prod smoke green |
+| **1 — Flagship builder** | Manual PC Builder API (`check`, `parts`, build `source=manual`), `/pc-builder` UI, live RigCheck panel, save/share/remix, Build Advisor v2 UX + prompt v2 + rate limit, My Builds page | Manual build end-to-end including add-to-cart; AI + manual share the same build sheet; eval v2 table updated |
+| **2 — Commerce polish** | Checkout v2 form, order confirmation, order detail with dated timeline + invoice PDF, orders list v2, resume payment/pay now, cancel modal, real Stripe refund/cancel; web functions in `sin1` | Pay → confirmation shows Paid immediately; invoice PDF downloads; unpaid order can be resumed; cancel asks confirmation |
+| **3 — Ops & roles depth** | Audit log, permissions map, staff/manager page guards, admin order detail/notes, products edit + spec-schema form + image uploads, categories, reviews moderation, password reset, rate limiting, seed/admin credential hardening | Manager can edit a product with specs & image; every mutation audited; deactivated user loses access instantly; admin can create manager and they can log in |
+| **4 — Trust, SEO & QA** | `robots.ts`/`sitemap.ts`, metadata/OG, error/loading states, trust pages, account center, API integration tests + Playwright smoke, CI lint/eval, docs (ARCHITECTURE, DEMO_SCRIPT, DATA_SOURCES), screenshots/video/slides | 0 broken links on audited flows; CI includes lint + API tests; submission pack complete |
+| **5 — Growth** | Messaging/support inbox (polling or long-lived host), price history/alerts, compare tray, wishlist, community builds, analytics dashboard, image licensing migration | Engagement + conversion surfaces live; image licensing risk closed |
+
+---
+
+## 9. Definition of done (every PR)
+
+- `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm --filter @rigbd/api test`, `pnpm build` pass.
+- UI changes verified at 375px and 1280px with `check_ui.mjs` (0 issues, 0px overflow, visible focus), light and dark themes where relevant.
+- New APIs: Zod validation, role guard, ownership check, typed error codes, tests (once API test harness lands).
+- DB changes: migration file + applied to hosted Supabase (`supabase db push --remote --yes`) + rollback note.
+- Docs updated: `CHANGELOG.md`, `docs/PROMPTS.md` (if AI used), roadmap/blueprint status icons, README when commands/flows change.
+- Commits in small chunks; push to `production` and keep `main` synced; verify Vercel deploys + production smoke.

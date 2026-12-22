@@ -7,7 +7,7 @@
 
 ## Mission
 
-RigBd is a multi-vendor tech shop (Next.js + Express + Supabase) whose flagship
+RigBd is a single-vendor tech shop (Next.js + Express + Supabase) whose flagship
 feature is a PC **Build Advisor**: free-text request → OpenAI extracts structured
 intent (the *only* AI step) → user confirms → deterministic builder + RigCheck
 compatibility engine selects verified parts → cart/checkout. Full plan:
@@ -15,30 +15,42 @@ compatibility engine selects verified parts → cart/checkout. Full plan:
 
 ## Current state (2026-12-23)
 
+- **Single-vendor store (23 Dec 2026):** RigBd sells its own inventory like
+  StarTech — no external sellers, shops or payouts. Roles are **customer,
+  staff, manager, admin**; `/admin/users` lets admins create staff/manager/admin
+  accounts, change roles, reset passwords and deactivate accounts. Auth reloads
+  role + `is_active` from the DB on every request. Legacy `sellers` rows remain
+  as hidden internal inventory groups (cleanup in ROADMAP).
+- **Full plan + status:** `docs/PROJECT_BLUEPRINT.md` uses status icons
+  (✅ 🟡 ⛔ 🔁 🧭); **ROADMAP.md** holds everything remaining, led by the
+  StarTech-style **Manual PC Builder** and Build Advisor v2.
 - **Phases 0–3 done + live** (private repo `Atik203/rigbd`, CI green): monorepo
   + Supabase migrations, identity/catalog (1,655 active SKUs of 1,660 imported),
   commerce (cart/checkout/Stripe + mock payments/orders), Build Advisor
-  (OpenAI intent extraction + deterministic RigCheck builder).
+  (OpenAI intent extraction on `gpt-6-luna` + deterministic RigCheck builder;
+  real-model eval 30 scenarios in `docs/ai-evaluation.md`).
 - **Storefront redesign v2 shipped** and live at https://rigbd-web.vercel.app/:
   chrome header with category mega menu + scoped search suggestions + cart badge
   + mobile drawer; merchandised home page with admin-managed hero/promo banners
   and live offers; 3D exploded mainboard hero; interactive product pages
   (Spec Bench 3D for GPU/monitor + RigCheck meters, category spec stories, full
   spec sheet, reviews, compare, recently viewed); catalog v2; deep footer.
-- **Merchandising + admin console**: `/admin` (dashboard, banners CRUD, offers,
-  product approvals, sellers, orders) guarded by role; DB migration
-  `20261222170000_merchandising.sql` (banners table + products.deal_ends_at);
-  5 seeded launch banners + 12 launch offers (`seed:merch`).
+- **Merchandising + team console**: `/admin` (dashboard, banners CRUD, offers,
+  products, orders & fulfilment, team & roles) guarded by role; DB migration
+  `20261222170000_merchandising.sql` (banners + products.deal_ends_at);
+  `20261223120000_single_vendor_roles.sql` (roles customer/staff/manager/admin);
+  5 seeded launch banners + 12 launch offers (`seed:merch`) + demo manager/staff (`seed:team`).
 - **Deploy**: Vercel projects `rigbd-web` + `rigbd-api` deploy production from
   the `production` branch (`main` kept in sync).
-- **Next (phase 2 ideas from the Spec Bench review)**: admin editing of product
-  specs/images (multi-image galleries), Build Advisor `?pin=<slug>` handoff +
-  `/builds/check`, compare API, price history, product media table.
+- **Next (ROADMAP.md):** Manual PC Builder (`/pc-builder` + `check`/`parts`/
+  `manual` APIs + live RigCheck checklist), Build Advisor v2, checkout/order/
+  invoice redesign, RBAC audit log + ops depth, robots/sitemap, tests, docs pack.
 - Seed catalog v3: **1,660 SKUs, zero missing required specs**
   (`research/raw/seed_catalog_v3.json`; summary `research/SEED_CATALOG_V3.md`).
   Research pool (2,323 products) stays in `research/raw/full_pool.json` (gitignored).
-- Seeded accounts (passwords reset on re-seed; not shown in the UI):
-  customer/admin/seller1–4 `@rigbd.demo`.
+- Seeded accounts (passwords reset on re-seed; not shown in the UI; also in
+  gitignored `.env.local` as `DEMO_*`): customer, staff, manager, admin
+  `@rigbd.demo`. Legacy `seller1..4` are now `staff`.
 
 ## Repo map
 
@@ -64,12 +76,14 @@ scripts/research/    Python research collectors/curators (not app runtime)
 | Health check | `GET http://localhost:4000/api/v1/health` → `{ok:true,...}` |
 | Migration push | `supabase db push --remote --password $PW --yes` (PW from `.env.local` `DB_PASSWORD`) |
 | Migration verify | `$env:SUPABASE_DB_PASSWORD=$PW; supabase migration list --remote` |
+| AI real-model eval | `pnpm --filter @rigbd/api eval:ai` (loads env; writes `docs/ai-evaluation.md`) |
+| Seed team accounts | `pnpm --filter @rigbd/api seed:team` (manager + staff demo) |
 
 ## Architecture invariants
 
-- **Stack:** Next.js (App Router) + TS + Tailwind + shadcn/ui · Express + TS +
-  Socket.IO (chat, Phase 4) · Supabase Postgres/Storage · Stripe test mode ·
-  OpenAI API (intent extraction only; `LLM_PROVIDER=mock` for dev/CI).
+- **Stack:** Next.js (App Router) + TS + Tailwind + custom `components/ui` · Express + TS
+  (Vercel serverless; chat/Socket.IO not built — see ROADMAP) · Supabase Postgres/Storage · Stripe test mode ·
+  OpenAI API (intent extraction only, `gpt-6-luna`; `LLM_PROVIDER=mock` for dev/CI).
 - **API envelope:** `{ ok: true, data }` / `{ ok: false, error: { code, message } }`
   (see `@rigbd/shared`). Validate every input with zod. REST is versioned `/api/v1`.
 - **Database:** hosted Supabase only (no Docker locally). Schema changes are
@@ -80,6 +94,13 @@ scripts/research/    Python research collectors/curators (not app runtime)
   (enum/range-constrained). It never selects products, sees catalog/prices,
   or writes to the DB. Deterministic builder + RigCheck (blueprint §4.3)
   select and prove compatibility. Guided-form path works with zero AI.
+  Model is `gpt-6-luna`; provider must send `max_completion_tokens` and omit
+  fixed `temperature` for modern families (gpt-5+/gpt-6/o-series).
+- **Single-vendor rule:** no seller role, storefront seller links, shop pages
+  or seller portal. Staff/manager/admin are internal RigBd accounts; Staff =
+  fulfilment queue, Manager = + catalog/merch/orders, Admin = + team & roles.
+  Product copy says "Sold and shipped by RigBd"; delivery is flat ৳60 below
+  ৳50,000 (free at/above).
 - **Images:** `IMAGE_MODE=reference` (demo hotlink of `image_reference_url`
   with source credit) vs `licensed` (Supabase Storage bucket
   `product-images`). Public deploy must use licensed/permitted images.
@@ -144,10 +165,13 @@ scripts/research/    Python research collectors/curators (not app runtime)
   (`gallery-stage`, `sub-nav`, `mobile-buy-bar`, `reviews-explorer`,
   `spec-sheet`, `compare-table`, `spec-story`, `recently-viewed`, `bench/*`),
   copy/spec metadata in `lib/pdp/{specs,highlights,bench-model}.ts`.
-- Admin: `app/admin/layout.tsx` (server role guard, `/login?next=`) +
-  `components/admin/*`; pages are client components using `apiClient`. Banners
-  and offers types/status helpers in `lib/admin-types.ts`; dates use Dhaka time
-  helpers in `lib/offers.ts`.
+- Admin: `app/admin/layout.tsx` (server role guard for admin/manager/staff,
+  `/login?next=`) + `components/admin/*`; pages are client components using
+  `apiClient`. Team & roles at `app/admin/users` (admin only); fulfilment queue
+  at `app/admin/orders` (staff/manager/admin) which redirects staff from
+  `/admin`; `/admin/sellers` and `/seller/*` redirect to the new destinations.
+  Banners and offers types/status helpers in `lib/admin-types.ts`; dates use
+  Dhaka time helpers in `lib/offers.ts`.
 - Theme: `components/theme-toggle.tsx` (useSyncExternalStore + MutationObserver;
   `tone="chrome"` in header), inline init script in layout head sets `.dark` from
   `localStorage(rigbd-theme)` or system preference before paint, theme-color light
