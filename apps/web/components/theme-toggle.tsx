@@ -36,7 +36,7 @@ export function ThemeToggle() {
       // storage may be unavailable (private mode) — theme still applies for this page view
     }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", next ? "#0f100b" : "#f3efe4");
+    if (meta) meta.setAttribute("content", next ? "#0a2219" : "#f1f4ed");
   }
 
   return (

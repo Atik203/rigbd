@@ -33,7 +33,7 @@ export function ReviewForm({ productId }: { productId: string }) {
 
   return (
     <form onSubmit={submit} className="flex h-fit flex-col gap-3 rounded-[var(--radius)] border border-foreground/25 bg-card p-4">
-      <p className="label-mono text-primary">Write a review</p>
+      <h2 className="font-display text-xl">Write a review</h2>
       <label className="flex items-center gap-2 text-sm">
         Rating
         <select

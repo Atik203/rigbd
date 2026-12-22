@@ -30,7 +30,7 @@ export default async function PublicBuildPage({ params }: { params: Promise<{ sl
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
       <p className="text-sm text-muted-foreground">Shared RigBd build</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight">{b.title ?? "CUSTOM PC BUILD"}</h1>
+      <h1 className="mt-1 font-display text-4xl tracking-tight">{b.title ?? "Custom PC build"}</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Total {formatBDT(b.total_price)} · RigCheck verified · Demo prices are illustrative
       </p>
@@ -43,7 +43,7 @@ export default async function PublicBuildPage({ params }: { params: Promise<{ sl
               <ProductImage src={item.image_urls?.[0]} alt={item.product_name} sizes="80px" className="object-contain p-1" compact />
             </div>
             <div className="flex-1">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">{item.category_name}</p>
+              <p className="tag text-muted-foreground">{item.category_name}</p>
               <Link href={`/products/${item.product_slug}`} className="font-medium hover:underline">
                 {item.product_name}
               </Link>

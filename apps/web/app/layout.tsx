@@ -1,51 +1,50 @@
 import type { Metadata, Viewport } from "next";
-import { Anton, IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
+import { Hind_Siliguri, Rajdhani, Saira_Condensed } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { SiteHeader } from "@/components/site-header";
 
 import "./globals.css";
 
-const display = Anton({
-  weight: "400",
+// Display: condensed technical grotesque for headings (natural case).
+const saira = Saira_Condensed({
+  weight: ["600", "700", "800"],
   subsets: ["latin"],
-  variable: "--font-anton",
+  variable: "--font-saira",
   display: "swap",
 });
 
-const sans = IBM_Plex_Sans({
+// Body: bilingual by design — Hind Siliguri covers Bangla and Latin.
+const hind = Hind_Siliguri({
   weight: ["400", "500", "600", "700"],
-  subsets: ["latin"],
-  variable: "--font-plex",
+  subsets: ["bengali", "latin"],
+  variable: "--font-hind",
   display: "swap",
 });
 
-const mono = JetBrains_Mono({
-  weight: ["400", "500", "600", "700"],
+// Numbers, designators, prices: Rajdhani (squared technical numerals).
+const rajdhani = Rajdhani({
+  weight: ["500", "600", "700"],
   subsets: ["latin"],
-  variable: "--font-jetbrains",
+  variable: "--font-rajdhani",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "RigBd — Tech Shop & Custom PC Builder",
   description:
-    "Multi-vendor tech shop with a compatibility-verified PC Build Advisor. Demo prices and stock are illustrative.",
+    "Tech shop for components, laptops, monitors and gadgets in Bangladesh, with a RigCheck-verified PC Build Advisor. Demo prices and stock are illustrative.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f3efe4",
+  themeColor: "#f1f4ed",
 };
 
-const themeInit = `(function(){try{var t=localStorage.getItem("rigbd-theme");var d=t==="dark"||(t!== "light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var el=document.documentElement;el.classList.toggle("dark",d);el.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#0f100b":"#f3efe4");}catch(e){}})();`;
+const themeInit = `(function(){try{var t=localStorage.getItem("rigbd-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var el=document.documentElement;el.classList.toggle("dark",d);el.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#0a2219":"#f1f4ed");}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={`${display.variable} ${sans.variable} ${mono.variable}`}
-    >
+    <html lang="en" suppressHydrationWarning className={`${saira.variable} ${hind.variable} ${rajdhani.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
@@ -60,15 +59,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <div id="main" className="flex-1">
           {children}
         </div>
-        <footer className="border-t border-border bg-card">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p className="font-mono uppercase tracking-wider">
-              RIGBD / TECH SHOP &amp; CUSTOM PC BUILDER
-            </p>
-            <p className="max-w-xl">
+        <footer className="mt-16 border-t border-border bg-card">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="font-display text-lg text-foreground">RigBd</p>
+            <p className="max-w-2xl text-xs leading-relaxed">
               Demo store — prices and stock are illustrative. Product names belong to their
-              owners; no affiliation. Specifications verified from public listings; check the
-              manufacturer page for the authoritative sheet.
+              owners; no affiliation. Specifications are collected from public listings; check
+              the manufacturer page for the authoritative sheet.
             </p>
           </div>
         </footer>

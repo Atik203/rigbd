@@ -56,10 +56,9 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
-      <p className="label-mono text-primary">[ Catalog ]</p>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
-        <h1 className="font-display text-4xl tracking-tight sm:text-5xl">ALL PARTS</h1>
-        <p className="tabular font-mono text-xs uppercase tracking-wider text-muted-foreground">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-display text-4xl tracking-tight sm:text-5xl">All parts</h1>
+        <p className="tabular font-mono text-sm text-muted-foreground">
           {result.total.toLocaleString("en-IN")} products · demo prices illustrative
         </p>
       </div>
@@ -69,8 +68,8 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
         aria-label="Filter products"
         className="mt-6 rounded-[var(--radius)] border border-foreground/25 bg-card p-4"
       >
-        <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-          <SlidersHorizontal aria-hidden="true" className="size-3.5" /> Filter the bench
+        <p className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+          <SlidersHorizontal aria-hidden="true" className="size-3.5" /> Filters
         </p>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -132,7 +131,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           </div>
         </div>
         {activeFilters.length > 0 ? (
-          <p className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             Active: {activeFilters.join(" · ")}
             <Link href="/catalog" className="text-primary underline underline-offset-2">Reset</Link>
           </p>
@@ -141,9 +140,9 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
 
       {result.items.length === 0 ? (
         <div className="mt-10 rounded-[var(--radius)] border border-dashed border-foreground/30 p-10 text-center">
-          <p className="font-display text-2xl">NOTHING ON THE BENCH</p>
+          <p className="font-display text-2xl">No parts match those filters</p>
           <p className="mt-1 text-sm text-muted-foreground">No products match those filters yet.</p>
-          <Link href="/catalog" className="mt-3 inline-block font-mono text-xs uppercase tracking-wider underline underline-offset-4">
+          <Link href="/catalog" className="mt-3 inline-block text-sm underline underline-offset-4">
             Reset filters
           </Link>
         </div>
@@ -161,7 +160,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
             ← Previous
           </Link>
         ) : null}
-        <span className="tabular font-mono text-xs uppercase tracking-wider text-muted-foreground">
+        <span className="tabular font-mono text-sm text-muted-foreground">
           Page {page} / {totalPages}
         </span>
         {page < totalPages ? (

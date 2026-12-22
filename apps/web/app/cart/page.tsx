@@ -57,8 +57,7 @@ export default function CartPage() {
   if (error && !cart) {
     return (
       <main className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
-        <p className="label-mono text-primary">[ Cart ]</p>
-        <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">YOUR CART</h1>
+<h1 className="font-display text-4xl tracking-tight sm:text-5xl">Your cart</h1>
         <p className="mt-4 text-muted-foreground">{error}</p>
         <Link href="/login" className={buttonVariants({ className: "mt-4" })}>
           Sign in
@@ -69,8 +68,7 @@ export default function CartPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
-      <p className="label-mono text-primary">[ Cart ]</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">YOUR CART</h1>
+<h1 className="font-display text-4xl tracking-tight sm:text-5xl">Your cart</h1>
       {!cart ? (
         <p className="mt-6 text-muted-foreground">Loading cart…</p>
       ) : cart.items.length === 0 ? (

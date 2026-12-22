@@ -189,8 +189,7 @@ export default function BuildAdvisorPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
-      <p className="label-mono text-primary">[ Flagship ]</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">BUILD ADVISOR</h1>
+      <h1 className="font-display text-4xl tracking-tight sm:text-5xl">Build Advisor</h1>
       <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
         Describe your dream PC in English, Bangla or Banglish — AI extracts the budget and
         requirements, you confirm them, and our deterministic RigCheck engine assembles a
@@ -207,7 +206,7 @@ export default function BuildAdvisorPage() {
       ) : null}
 
       <section className="mt-8 rounded-[var(--radius)] border border-foreground/25 bg-card p-4 sm:p-5">
-        <p className="label-mono text-primary">01 / Describe it</p>
+        <p className="tag text-primary">Step 1 of 3</p>
         <label className="mt-2 block text-sm font-medium" htmlFor="build-text">
           Your request
         </label>
@@ -231,7 +230,7 @@ export default function BuildAdvisorPage() {
             )}
           </Button>
           {extractInfo ? (
-            <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {extractInfo.fallback
                 ? "AI unavailable → guided form"
                 : `${extractInfo.provider} · ${extractInfo.model} · confidence ${Math.round((extractInfo.intent?.confidence ?? 0) * 100)}%`}
@@ -244,13 +243,13 @@ export default function BuildAdvisorPage() {
           </p>
         ) : null}
         {extractInfo?.intent && !extractInfo.fallback ? (
-          <ol className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            <li>AI read: budget {extractInfo.intent.budgetBdt ? formatBDT(extractInfo.intent.budgetBdt) : "—"}</li>
-            <li aria-hidden="true" className="text-primary">→</li>
-            <li>use {extractInfo.intent.primaryUse ?? "—"}</li>
-            <li aria-hidden="true" className="text-primary">→</li>
-            <li>you confirm below (human in the loop)</li>
-          </ol>
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>AI read: budget {extractInfo.intent.budgetBdt ? formatBDT(extractInfo.intent.budgetBdt) : "—"}</span>
+            <span aria-hidden="true" className="text-primary">→</span>
+            <span>use {extractInfo.intent.primaryUse ?? "—"}</span>
+            <span aria-hidden="true" className="text-primary">→</span>
+            <span>you confirm below (human in the loop)</span>
+          </p>
         ) : null}
       </section>
 
@@ -261,7 +260,7 @@ export default function BuildAdvisorPage() {
         }}
         className="mt-5 rounded-[var(--radius)] border border-foreground/25 bg-card p-4 sm:p-5"
       >
-        <p className="label-mono text-primary">02 / Confirm requirements</p>
+        <p className="tag text-primary">Step 2 of 3</p>
         <h2 className="mt-1 text-base font-semibold">Edit anything the AI got wrong</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -299,7 +298,7 @@ export default function BuildAdvisorPage() {
           </label>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={building || !budgetNum} size="lg" className="hard-shadow-sm">
+          <Button type="submit" disabled={building || !budgetNum} size="lg">
             {building ? (
               <>
                 <LoaderCircle aria-hidden="true" className="animate-spin" /> Building…
@@ -309,7 +308,7 @@ export default function BuildAdvisorPage() {
             )}
           </Button>
           {!budgetNum ? (
-            <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">Set a budget to enable building.</p>
+            <p className="text-xs text-muted-foreground">Set a budget to enable building.</p>
           ) : null}
         </div>
       </form>
@@ -327,22 +326,22 @@ export default function BuildAdvisorPage() {
         <section className="mt-8">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="label-mono text-primary">03 / Result</p>
-              <h2 className="mt-1 font-display text-3xl sm:text-4xl">YOUR BUILD SHEET</h2>
+              <p className="tag text-primary">Step 3 of 3</p>
+              <h2 className="mt-1 font-display text-3xl sm:text-4xl">Your build sheet</h2>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border-2 border-success px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-widest text-success">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/50 bg-success/10 px-3 py-1 text-xs font-semibold text-success">
               <ShieldCheck aria-hidden="true" className="size-4" /> RigCheck passed
             </span>
           </div>
 
-          <div className="mt-5 rounded-[var(--radius)] border border-foreground/30 bg-card p-4 hard-shadow sm:p-5">
+          <div className="mt-5 rounded-[var(--radius)] border border-border bg-card p-4 sm:p-5">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <p className="label-mono text-muted-foreground">Total</p>
+                <p className="tag text-muted-foreground">Total</p>
                 <p className="tabular font-mono text-3xl font-bold">{formatBDT(build.total_price)}</p>
               </div>
               {budgetNum ? (
-                <p className="tabular font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                <p className="tabular font-mono text-sm text-muted-foreground">
                   {((Number(build.total_price) / budgetNum) * 100).toFixed(0)}% of {formatBDT(budgetNum)} budget
                 </p>
               ) : null}
@@ -371,7 +370,7 @@ export default function BuildAdvisorPage() {
                 return (
                   <li key={cat} className="py-3">
                     <div className="flex items-start gap-3">
-                      <span className="mt-0.5 w-24 shrink-0 font-mono text-[10px] uppercase tracking-[0.12em] text-primary">
+                      <span className="tag mt-0.5 w-24 shrink-0 text-primary">
                         {item.category_name}
                       </span>
                       <div className="relative hidden h-14 w-16 shrink-0 overflow-hidden rounded-[var(--radius)] border border-foreground/15 bg-white sm:block">
@@ -420,7 +419,7 @@ export default function BuildAdvisorPage() {
             </ul>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button size="lg" onClick={addAllToCart} className="hard-shadow-sm">Add entire build to cart</Button>
+              <Button size="lg" onClick={addAllToCart} >Add entire build to cart</Button>
               <Link href="/cart" className={buttonVariants({ size: "lg", variant: "outline" })}>View cart</Link>
               {!build.is_public ? (
                 <Button size="lg" variant="ghost" onClick={shareBuild}>Make public &amp; share</Button>

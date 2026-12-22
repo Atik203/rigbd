@@ -101,8 +101,7 @@ export default function SellerOrdersPage() {
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <p className="label-mono text-primary">[ Seller desk ]</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">SELLER ORDERS</h1>
+      <h1 className="font-display text-4xl tracking-tight sm:text-5xl">Seller orders</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Confirm, pack, ship and deliver — buyers see status and tracking instantly.
       </p>

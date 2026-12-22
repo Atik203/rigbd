@@ -85,8 +85,7 @@ export default function CheckoutPage() {
   if (error && !cart) {
     return (
       <main className="mx-auto w-full max-w-2xl px-4 py-16 text-center">
-        <p className="label-mono text-primary">[ Checkout ]</p>
-        <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">CHECKOUT</h1>
+<h1 className="font-display text-4xl tracking-tight sm:text-5xl">Checkout</h1>
         <p className="mt-4 text-muted-foreground">{error}</p>
         <Link href="/login" className="mt-4 inline-block underline">Sign in</Link>
       </main>
@@ -95,8 +94,7 @@ export default function CheckoutPage() {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
-      <p className="label-mono text-primary">[ Checkout ]</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">CHECKOUT</h1>
+<h1 className="font-display text-4xl tracking-tight sm:text-5xl">Checkout</h1>
 
       {!cart ? (
         <p className="mt-6 text-muted-foreground">Loading…</p>

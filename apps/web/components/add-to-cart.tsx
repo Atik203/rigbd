@@ -38,7 +38,7 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
         }}
         className="flex flex-wrap items-center gap-3"
       >
-        <label className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
           Qty
           <input
             type="number"
@@ -51,10 +51,10 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
             className="field tabular w-16 text-center font-mono"
           />
         </label>
-        <Button type="submit" size="lg" disabled={busy || stock === 0} className="hard-shadow-sm">
+        <Button type="submit" size="lg" disabled={busy || stock === 0} >
           {busy ? "Adding…" : stock === 0 ? "Out of stock" : "Add to cart"}
         </Button>
-        <Link href="/cart" className="font-mono text-[11px] uppercase tracking-wider underline underline-offset-4 hover:text-primary">
+        <Link href="/cart" className="text-sm underline underline-offset-4 hover:text-primary">
           View cart
         </Link>
       </form>

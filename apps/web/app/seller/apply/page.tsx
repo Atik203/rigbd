@@ -30,8 +30,7 @@ export default function SellerApplyPage() {
 
   return (
     <main className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center px-4 py-16">
-      <p className="label-mono text-primary">[ Become a seller ]</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight">OPEN A SHOP ON RIGBD</h1>
+      <h1 className="font-display text-4xl tracking-tight">Open a shop on RigBd</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Tell us about your tech shop. An admin reviews every application before
         selling is enabled.

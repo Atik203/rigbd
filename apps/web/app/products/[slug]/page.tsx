@@ -62,7 +62,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-      <nav aria-label="Breadcrumb" className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+      <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
         <Link href="/catalog" className="hover:text-foreground">Catalog</Link>
         <span className="mx-2 text-primary">/</span>
         <Link href={`/catalog?category=${product.category_slug}`} className="hover:text-foreground">
@@ -73,7 +73,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       </nav>
 
       <div className="mt-6 grid gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="rise">
+        <div className="board-in">
           <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[var(--radius)] border border-foreground/25 bg-white">
             <ProductImage
               src={image}
@@ -82,17 +82,17 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               className="object-contain p-6"
               priority
             />
-            <span className="absolute left-3 top-3 rounded-[var(--radius)] border border-foreground/20 bg-background/90 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em]">
+            <span className="absolute left-3 top-3 rounded-[var(--radius)] border border-border bg-background/90 px-2 py-1 text-xs font-medium">
               {product.category_name}
             </span>
           </div>
-          <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-            Demo imagery · check the manufacturer page for the authoritative sheet
+          <p className="mt-2 text-xs text-muted-foreground">
+            Demo imagery — check the manufacturer page for the authoritative sheet
           </p>
         </div>
 
-        <div className="rise flex flex-col gap-4" style={{ ["--d" as string]: 1 }}>
-          <p className="label-mono text-primary">
+        <div className="board-in flex flex-col gap-4" style={{ ["--d" as string]: 1 }}>
+          <p className="tag text-primary">
             {product.brand ?? "Unbranded"}
             {product.seller_shop_name ? ` · Sold by ${product.seller_shop_name}` : ""}
           </p>
@@ -116,7 +116,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 {formatBDT(product.compare_at_price)}
               </p>
             ) : null}
-            <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Demo price</span>
+            <span className="ml-auto text-xs text-muted-foreground">Demo price</span>
           </div>
 
           {keySpecs.length > 0 ? (
@@ -137,7 +137,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 }
                 return cells.map((c) => (
                   <div key={c.label} className="bg-card px-3 py-2">
-                    <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{c.label}</dt>
+                    <dt className="tag text-muted-foreground">{c.label}</dt>
                     <dd className="mt-0.5 truncate text-sm font-semibold" title={c.value}>
                       {c.value}
                     </dd>
@@ -157,22 +157,21 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               More from {product.brand ?? "this brand"}
             </Link>
             {isComponent ? (
-              <Link href="/build-advisor" className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-primary underline underline-offset-4">
+              <Link href="/build-advisor" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline underline-offset-4">
                 <ShieldCheck aria-hidden="true" className="size-3.5" /> Check in Build Advisor
               </Link>
             ) : null}
           </div>
 
-          <p className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.1em] text-muted-foreground">
-            Demo store: prices &amp; stock illustrative · verify current specs before purchase
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Demo store: prices and stock are illustrative — verify current specs before purchase.
           </p>
         </div>
       </div>
 
       {product.description ? (
         <section className="mt-12">
-          <p className="label-mono text-primary">[ 01 ] Overview</p>
-          <h2 className="mt-1 font-display text-2xl">WHAT IT IS</h2>
+          <h2 className="font-display text-2xl sm:text-3xl">Overview</h2>
           <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
             {product.description}
           </p>
@@ -181,14 +180,13 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
       {specEntries.length > 0 ? (
         <section className="mt-10">
-          <p className="label-mono text-primary">[ 02 ] Specifications</p>
-          <h2 className="mt-1 font-display text-2xl">FULL SPEC SHEET</h2>
+          <h2 className="font-display text-2xl sm:text-3xl">Specifications</h2>
           <div className="mt-4 overflow-hidden rounded-[var(--radius)] border border-foreground/25">
             <table className="w-full text-sm">
               <tbody>
                 {specEntries.map(([k, v]) => (
                   <tr key={k} className="border-b border-foreground/15 last:border-0 odd:bg-card even:bg-card/50">
-                    <th scope="row" className="w-56 px-4 py-2.5 text-left align-top font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+                    <th scope="row" className="w-56 px-4 py-2.5 text-left align-top font-mono text-sm font-medium text-muted-foreground">
                       {k.replaceAll("_", " ")}
                     </th>
                     <td className="break-words px-4 py-2.5">{specValueText(v)}</td>
@@ -202,8 +200,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
       <section className="mt-12 grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
         <div>
-          <p className="label-mono text-primary">[ 03 ] Reviews</p>
-          <h2 className="mt-1 font-display text-2xl">WHAT BUILDERS SAY ({reviews.length})</h2>
+          <h2 className="font-display text-2xl sm:text-3xl">Reviews ({reviews.length})</h2>
           <div className="mt-4 flex flex-col gap-3">
             {reviews.length === 0 ? (
               <p className="rounded-[var(--radius)] border border-dashed border-foreground/30 p-4 text-sm text-muted-foreground">
@@ -227,8 +224,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
       {related.length > 0 ? (
         <section className="mt-14 border-t border-foreground/20 pt-10">
-          <p className="label-mono text-primary">[ 04 ] Related</p>
-          <h2 className="mt-1 font-display text-2xl">FROM THE SAME DEPARTMENT</h2>
+          <h2 className="font-display text-2xl sm:text-3xl">More in {product.category_name}</h2>
           <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {related.map((p) => (
               <ProductCard key={p.id} product={p} />

@@ -42,7 +42,7 @@ export function ProductImage({
           RB
         </span>
         {compact ? null : (
-          <span aria-hidden="true" className="px-1 text-center font-mono text-[9px] uppercase tracking-[0.14em]">
+          <span aria-hidden="true" className="px-1 text-center text-[10px] leading-tight text-muted-foreground">
             {label}
           </span>
         )}

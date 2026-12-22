@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { ChipMark } from "@/components/chip-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiClient } from "@/lib/api";
@@ -14,29 +15,6 @@ interface MeUser {
   name: string;
   email: string;
   role: string;
-}
-
-const TICKER = [
-  "RIGCHECK-VERIFIED BUILDS",
-  "1,660 PARTS IN CATALOG",
-  "DEMO STORE — PRICES ILLUSTRATIVE",
-  "DHAKA, BANGLADESH",
-  "BUILD ADVISOR: DESCRIBE → CONFIRM → VERIFIED",
-];
-
-function TickerRow() {
-  return (
-    <span className="inline-flex shrink-0 items-center">
-      {TICKER.map((t) => (
-        <span key={t} className="inline-flex items-center whitespace-nowrap">
-          <span className="px-4">{t}</span>
-          <span aria-hidden="true" className="text-primary">
-            ◆
-          </span>
-        </span>
-      ))}
-    </span>
-  );
 }
 
 export function SiteHeader() {
@@ -61,49 +39,35 @@ export function SiteHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-foreground/20 bg-background/92 backdrop-blur">
-      <div className="marquee border-b border-foreground/15 bg-foreground text-background" aria-hidden="true">
-        <div className="marquee-track py-1 font-mono text-[10px] font-medium uppercase tracking-[0.18em]">
-          <TickerRow />
-          <TickerRow />
+    <header className="sticky top-0 z-40 border-b border-border bg-background/92 backdrop-blur">
+      <div className="border-b border-border">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-1.5 text-xs text-muted-foreground sm:px-6">
+          <span>Demo store — prices are illustrative</span>
+          <span className="hidden sm:inline">Dhaka, Bangladesh</span>
         </div>
       </div>
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-        <Link href="/" className="group flex items-center gap-2.5" aria-label="RigBd home">
-          <span className="grid h-9 w-9 place-items-center rounded-[var(--radius)] bg-primary font-display text-xl leading-none text-primary-foreground">
-            R
-          </span>
+        <Link href="/" className="flex items-center gap-2.5 text-foreground" aria-label="RigBd home">
+          <ChipMark className="h-9 w-9 shrink-0" />
           <span className="leading-none">
-            <span className="block font-display text-2xl tracking-wide">RIGBD</span>
-            <span className="mt-0.5 hidden font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground md:block">
-              Tech shop · PC builder
+            <span className="block font-display text-[1.65rem] leading-none tracking-tight">RigBd</span>
+            <span className="mt-1 hidden text-[11px] leading-none text-muted-foreground md:block" lang="bn">
+              টেক শপ ও পিসি বিল্ডার
             </span>
           </span>
         </Link>
 
         <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
-          <Link
-            href="/catalog"
-            className="hidden px-2 py-1 font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground sm:inline"
-          >
+          <Link href="/catalog" className="hidden px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline">
             Catalog
           </Link>
-          <Link
-            href="/build-advisor"
-            className="hidden px-2 py-1 font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground sm:inline"
-          >
+          <Link href="/build-advisor" className="hidden px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline">
             Build Advisor
           </Link>
-          <Link
-            href="/cart"
-            className="px-2 py-1 font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-          >
+          <Link href="/cart" className="px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
             Cart
           </Link>
-          <Link
-            href="/orders"
-            className="hidden px-2 py-1 font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground md:inline"
-          >
+          <Link href="/orders" className="hidden px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground md:inline">
             Orders
           </Link>
 
@@ -121,14 +85,11 @@ export function SiteHeader() {
             </>
           ) : (
             <>
-              <Link
-                href="/login"
-                className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}
-              >
-                Login
+              <Link href="/login" className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}>
+                Log in
               </Link>
-              <Link href="/register" className={cn(buttonVariants({ size: "sm" }), "hard-shadow-sm")}>
-                Register
+              <Link href="/register" className={cn(buttonVariants({ size: "sm" }))}>
+                Sign up
               </Link>
             </>
           )}

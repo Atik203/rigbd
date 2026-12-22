@@ -224,8 +224,7 @@ export interface SwapOption {
 }
 
 export function statusBadgeClass(status: string): string {
-  const base =
-    "inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ";
+  const base = "inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-xs font-semibold capitalize ";
   if (status === "delivered" || status === "paid") return base + "border-success/50 bg-success/10 text-success";
   if (status === "cancelled" || status === "failed") return base + "border-destructive/50 bg-destructive/10 text-destructive";
   if (status === "unpaid") return base + "border-warning/50 bg-warning/10 text-warning";

@@ -32,8 +32,7 @@ export default function OrdersPage() {
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <p className="label-mono text-primary">[ Account ]</p>
-      <h1 className="mt-1 font-display text-4xl tracking-tight sm:text-5xl">MY ORDERS</h1>
+      <h1 className="font-display text-4xl tracking-tight sm:text-5xl">My orders</h1>
       {error ? (
         <p className="mt-6 text-muted-foreground">
           {error}{" "}

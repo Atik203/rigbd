@@ -1,34 +1,34 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
+import { BoardTraces } from "@/components/board-traces";
 import { ProductCard } from "@/components/product-card";
 import { buttonVariants } from "@/components/ui/button";
 import { apiServer, type Category, type ProductsResult } from "@/lib/api";
 
-const SHEET_ROWS = [
-  { label: "CPU", pick: "Ryzen 7 · 8C/16T", note: "AM5" },
-  { label: "BOARD", pick: "B650M · DDR5 · Wi-Fi", note: "mATX" },
-  { label: "GPU", pick: "RTX 5060 · 8GB GDDR7", note: "228 mm" },
-  { label: "RAM", pick: "32GB DDR5 · 6000 MHz", note: "2×16" },
-  { label: "STORAGE", pick: "1TB NVMe Gen4", note: "M.2" },
-  { label: "PSU", pick: "650W 80+ Bronze", note: "ATX" },
+const BOM = [
+  { ref: "U1", part: "Intel Core i7-14700", note: "20 cores, LGA1700", price: "৳37,500" },
+  { ref: "J1", part: "ASUS PRO B760M-C-CSM", note: "mATX, DDR5", price: "৳16,900" },
+  { ref: "U2", part: "MSI GeForce RTX 3060 Ventus 2X", note: "12GB GDDR6", price: "৳57,499" },
+  { ref: "U3", part: "Redragon RR-760W-PRO", note: "16GB DDR5 6000", price: "৳8,300" },
+  { ref: "U4", part: "ADATA Legend 710", note: "1TB NVMe", price: "৳10,000" },
+  { ref: "PS1", part: "1STPLAYER NGDP 750W", note: "80+ Gold, modular", price: "৳10,297" },
+  { ref: "HS1", part: "Arctic Freezer 36 ARGB", note: "air cooler", price: "৳4,050" },
+  { ref: "X1", part: "Gamdias Talos E2 Elite", note: "ATX mid tower", price: "৳4,899" },
 ];
 
 const STEPS = [
   {
-    n: "01",
     title: "Describe it",
-    body: "Type what you need in English, Bangla or Banglish — “৪৫ হাজার টাকার মধ্যে অফিসের জন্য PC”.",
+    body: "Type what you need in English or Bangla. The model extracts budget, use case and preferences into a form you can edit.",
   },
   {
-    n: "02",
     title: "Confirm it",
-    body: "AI extracts budget and use-case into a form you can edit. Nothing is guessed; missing fields are flagged.",
+    body: "Correct anything the AI got wrong. Nothing is guessed — missing fields are flagged for you to fill.",
   },
   {
-    n: "03",
     title: "RigCheck proves it",
-    body: "A deterministic engine picks in-stock parts, then proves socket, power and clearance fit before you add to cart.",
+    body: "A deterministic builder picks in-stock parts and proves socket, power, clearance and budget before you add the build to your cart.",
   },
 ];
 
@@ -49,106 +49,101 @@ export default async function HomePage() {
   return (
     <main>
       {/* Hero */}
-      <section className="relative overflow-hidden border-b border-foreground/20 bg-dotgrid">
-        <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[1.15fr_0.85fr] lg:py-20">
-          <div className="rise">
-            <p className="label-mono text-primary">[ RigCheck-verified builds ]</p>
-            <h1 className="mt-4 font-display text-5xl leading-[0.95] tracking-tight sm:text-6xl lg:text-7xl">
-              BUILT TO SPEC.
-              <br />
-              <span className="text-primary">CHECKED</span> BY CODE.
+      <section className="relative overflow-hidden border-b border-border">
+        <BoardTraces className="pointer-events-none absolute -right-20 top-1/2 hidden h-[135%] w-[62%] -translate-y-1/2 text-trace lg:block" />
+        <div className="relative mx-auto grid w-full max-w-6xl gap-12 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:items-center lg:pb-20 lg:pt-20">
+          <div className="board-in">
+            <h1 className="font-display text-[2.75rem] leading-[1.03] tracking-tight sm:text-6xl">
+              A custom PC that fits, proven before you buy.
             </h1>
-            <p className="mt-5 max-w-xl text-base text-muted-foreground sm:text-lg">
-              A tech shop for components, laptops, monitors, gaming gear and gadgets — plus
-              a Build Advisor that turns your budget into a compatible PC using only real,
-              in-stock parts.
+            <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+              Components, laptops, monitors and gear from independent shops in Bangladesh.
+              Describe your budget and how you will use the machine — RigCheck checks every
+              socket, watt and millimetre before a part reaches your cart.
+            </p>
+            <p lang="bn" className="mt-3 text-base text-foreground">
+              বাংলায় লিখুন, বাজেট দিন — বাকিটা আমরা মিলিয়ে দেব।
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link href="/build-advisor" className={buttonVariants({ size: "lg" }) + " hard-shadow"}>
-                Try Build Advisor <ArrowRight aria-hidden="true" />
+              <Link href="/build-advisor" className={buttonVariants({ size: "lg" })}>
+                Open Build Advisor
               </Link>
               <Link href="/catalog" className={buttonVariants({ size: "lg", variant: "outline" })}>
-                Browse catalog
+                Browse all parts
               </Link>
             </div>
-            <p className="mt-5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-              Demo store · prices illustrative · 1,660 parts · 20 departments
+            <p className="mt-6 text-sm text-muted-foreground">
+              1,655 parts in the catalog · 20 departments · 12 RigCheck checks per build
             </p>
           </div>
 
-          {/* Build sheet */}
-          <div className="rise relative" style={{ ["--d" as string]: 2 }}>
-            <div className="rotate-1 rounded-[var(--radius)] border border-foreground bg-card p-4 hard-shadow sm:p-5">
-              <div className="flex items-center justify-between border-b border-dashed border-foreground/40 pb-2">
-                <span className="label-mono">Build sheet / RB-0042</span>
-                <span className="label-mono text-primary">RigCheck ✓</span>
-              </div>
-              <ul className="mt-3 flex flex-col gap-2">
-                {SHEET_ROWS.map((r) => (
-                  <li key={r.label} className="flex items-baseline gap-2 font-mono text-xs">
-                    <span className="w-14 shrink-0 text-muted-foreground">{r.label}</span>
-                    <span className="font-sans text-sm font-medium">{r.pick}</span>
-                    <span className="mx-1 flex-1 border-b border-dotted border-foreground/35" aria-hidden="true" />
-                    <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">{r.note}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-4 flex items-end justify-between border-t border-foreground/30 pt-3">
+          {/* Bill of materials — a real sample build from the verified run */}
+          <div className="board-in relative" style={{ ["--d" as string]: 1 }}>
+            <div className="rounded-[var(--radius)] border border-border bg-card">
+              <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
                 <div>
-                  <p className="label-mono text-muted-foreground">Total / budget</p>
-                  <p className="tabular font-mono text-xl font-bold">৳148,550</p>
+                  <h2 className="font-display text-xl leading-none">Sample build — gaming, 1440p</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">Built from the live catalog in this demo</p>
                 </div>
-                <div className="-rotate-2 rounded-[var(--radius)] border-2 border-success px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest text-success">
-                  Passed · 12 rules
-                </div>
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-success/50 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success">
+                  <ShieldCheck aria-hidden="true" className="size-3.5" /> RigCheck passed
+                </span>
+              </div>
+              <table className="w-full text-sm">
+                <caption className="sr-only">Bill of materials for a sample ৳150,000 gaming build</caption>
+                <thead className="sr-only">
+                  <tr>
+                    <th scope="col">Ref</th>
+                    <th scope="col">Part</th>
+                    <th scope="col">Price</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {BOM.map((row) => (
+                    <tr key={row.ref} className="border-b border-border/70 last:border-0">
+                      <td className="w-12 py-2 pl-5 pr-1 align-top">
+                        <span className="tag text-primary">{row.ref}</span>
+                      </td>
+                      <td className="py-2 pr-3">
+                        <span className="font-medium leading-snug">{row.part}</span>
+                        <span className="block text-xs text-muted-foreground">{row.note}</span>
+                      </td>
+                      <td className="tabular whitespace-nowrap py-2 pr-5 text-right font-mono font-semibold">{row.price}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="flex items-baseline justify-between gap-3 border-t border-border px-5 py-3.5">
+                <span className="text-sm text-muted-foreground">Total against a ৳1,50,000 budget</span>
+                <span className="tabular font-mono text-xl font-bold">৳1,49,445</span>
               </div>
             </div>
-            <div aria-hidden="true" className="absolute -bottom-4 -left-3 hidden h-20 w-20 rounded-full border border-dashed border-foreground/40 sm:block" />
           </div>
         </div>
-      </section>
-
-      {/* Stats strip */}
-      <section className="border-b border-foreground/20 bg-foreground text-background">
-        <dl className="mx-auto grid w-full max-w-6xl grid-cols-2 divide-x divide-background/20 px-4 sm:px-6 md:grid-cols-4">
-          {[
-            ["1,660", "Parts in catalog"],
-            ["20", "Departments"],
-            ["12", "RigCheck rules"],
-            ["1", "AI step, zero guesses"],
-          ].map(([v, l], i) => (
-            <div key={l} className={`flex items-baseline gap-3 py-4 ${i % 2 === 1 ? "pl-4 md:pl-6" : "md:pl-6"} ${i > 1 ? "border-t border-background/20 md:border-t-0" : ""}`}>
-              <dt className="tabular font-mono text-2xl font-bold">{v}</dt>
-              <dd className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-70">{l}</dd>
-            </div>
-          ))}
-        </dl>
       </section>
 
       {/* Departments */}
       {categories.length > 0 ? (
         <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
           <div className="flex items-end justify-between gap-4">
-            <div>
-              <p className="label-mono text-primary">[ 01 ] Departments</p>
-              <h2 className="mt-1 font-display text-3xl sm:text-4xl">SHOP BY CATEGORY</h2>
-            </div>
-            <Link href="/catalog" className="hidden shrink-0 font-mono text-xs uppercase tracking-wider underline underline-offset-4 hover:text-primary sm:inline">
-              All products →
+            <h2 className="font-display text-3xl tracking-tight sm:text-4xl">Shop by department</h2>
+            <Link href="/catalog" className="hidden shrink-0 text-sm underline underline-offset-4 hover:text-primary sm:inline">
+              See all products
             </Link>
           </div>
-          <ul className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius)] border border-foreground/25 bg-foreground/20 sm:grid-cols-3 lg:grid-cols-4">
-            {categories.map((c, i) => (
-              <li key={c.id} className="bg-card">
+          <div className="trace-rule mt-5" aria-hidden="true" />
+          <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {categories.map((c) => (
+              <li key={c.id}>
                 <Link
                   href={`/catalog?category=${c.slug}`}
-                  className="group flex h-full min-h-[76px] items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-foreground hover:text-background"
+                  className="group flex h-full min-h-[68px] items-center gap-3 rounded-[var(--radius)] border border-border bg-card px-4 py-3 transition-colors hover:border-primary"
                 >
-                  <span className="flex items-baseline gap-2.5">
-                    <span className="font-mono text-[10px] text-primary">{String(i + 1).padStart(2, "0")}</span>
-                    <span className="text-sm font-semibold sm:text-base">{c.name}</span>
-                  </span>
-                  <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 opacity-40 transition-opacity group-hover:opacity-100" />
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-primary transition-colors group-hover:bg-primary"
+                  />
+                  <span className="text-[0.95rem] font-medium leading-snug">{c.name}</span>
                 </Link>
               </li>
             ))}
@@ -158,17 +153,15 @@ export default async function HomePage() {
 
       {/* Featured */}
       {featured.length > 0 ? (
-        <section className="border-t border-foreground/20 bg-card/60">
+        <section className="border-y border-border bg-card/50">
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
             <div className="flex items-end justify-between gap-4">
-              <div>
-                <p className="label-mono text-primary">[ 02 ] Top-rated</p>
-                <h2 className="mt-1 font-display text-3xl sm:text-4xl">TRENDING IN THE SHOP</h2>
-              </div>
-              <Link href="/catalog?sort=rating" className="hidden shrink-0 font-mono text-xs uppercase tracking-wider underline underline-offset-4 hover:text-primary sm:inline">
-                See top rated →
+              <h2 className="font-display text-3xl tracking-tight sm:text-4xl">Top-rated right now</h2>
+              <Link href="/catalog?sort=rating" className="hidden shrink-0 text-sm underline underline-offset-4 hover:text-primary sm:inline">
+                See top rated
               </Link>
             </div>
+            <div className="trace-rule mt-5" aria-hidden="true" />
             <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
               {featured.map((p) => (
                 <ProductCard key={p.id} product={p} />
@@ -178,37 +171,37 @@ export default async function HomePage() {
         </section>
       ) : (
         <p className="mx-auto max-w-6xl px-4 py-12 text-sm text-muted-foreground sm:px-6">
-          Catalog is loading from the API — start it with <code>pnpm dev:api</code> and seed with{" "}
-          <code>pnpm seed</code>.
+          The catalog could not be loaded — start the API with <code>pnpm dev:api</code> and seed it
+          with <code>pnpm seed</code>.
         </p>
       )}
 
-      {/* How it works */}
-      <section className="border-t border-foreground/20 bg-dotgrid">
-        <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
-          <p className="label-mono text-primary">[ 03 ] Build Advisor</p>
-          <h2 className="mt-1 font-display text-3xl sm:text-4xl">ONE AI STEP. EVERYTHING ELSE IS ARITHMETIC.</h2>
-          <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
-            The model only translates your words into a budget and use-case. Selecting parts,
-            pricing and compatibility are deterministic — so the answer can be checked.
-          </p>
-          <ol className="mt-8 grid gap-4 md:grid-cols-3">
-            {STEPS.map((s) => (
-              <li key={s.n} className="rounded-[var(--radius)] border border-foreground/25 bg-card p-5">
-                <span className="font-display text-4xl text-primary">{s.n}</span>
-                <h3 className="mt-2 text-lg font-bold">{s.title}</h3>
-                <p className="mt-1.5 text-sm text-muted-foreground">{s.body}</p>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/build-advisor" className={buttonVariants({ size: "lg" }) + " hard-shadow"}>
-              Build my PC <ArrowRight aria-hidden="true" />
-            </Link>
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-              <Check aria-hidden="true" className="size-3.5 text-success" /> Compatibility proven before add-to-cart
-            </span>
-          </div>
+      {/* How the Build Advisor works */}
+      <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
+        <h2 className="font-display text-3xl tracking-tight sm:text-4xl">One AI step, then arithmetic</h2>
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          The model only turns your words into a budget and a use case. Choosing parts, pricing
+          and compatibility are plain code, so every answer can be checked.
+        </p>
+        <div className="trace-rule mt-5" aria-hidden="true" />
+        <ol className="mt-7 grid gap-7 md:grid-cols-3">
+          {STEPS.map((s, i) => (
+            <li key={s.title} className="relative pl-11">
+              <span
+                aria-hidden="true"
+                className="absolute left-0 top-0 grid h-7 w-7 place-items-center rounded-full border-2 border-primary bg-background font-mono text-sm font-bold text-primary"
+              >
+                {i + 1}
+              </span>
+              <h3 className="font-display text-xl leading-tight">{s.title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{s.body}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-8">
+          <Link href="/build-advisor" className={buttonVariants({ size: "lg" })}>
+            Build my PC
+          </Link>
         </div>
       </section>
     </main>
