@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -85,6 +87,7 @@ function guidanceFor(key: SlotKey, requireGpu: boolean): string {
 }
 
 export default function PcBuilderPage() {
+  const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [parts, setParts] = useState<PartsSelection>({});
   const [profile, setProfile] = useState("general");
@@ -243,6 +246,7 @@ export default function PcBuilderPage() {
         });
         setSavedBuild(null);
         setNotice("Some saved parts are no longer available and were removed. RigCheck is re-running.");
+        toast.warning("Some parts are no longer available", { description: "They were removed from your draft — RigCheck is re-running." });
         return;
       }
       setCheck(data);
@@ -328,6 +332,7 @@ export default function PcBuilderPage() {
     setCopied(false);
     setError(null);
     setNotice("Cleared the draft. Pick a processor to start a new build.");
+    toast("Draft cleared", { description: "Pick a processor to start a new build." });
   }
 
   function manualPayload() {
@@ -354,8 +359,11 @@ export default function PcBuilderPage() {
       setSavedBuild(data.build);
       if (data.build.title) setTitle(data.build.title);
       setNotice("Build saved. Make it public to share a link, or add every part to your cart.");
+      toast.success("Build saved", { description: data.build.title ?? "Saved to My builds." });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the build. Please try again.");
+      const msg = err instanceof Error ? err.message : "Could not save the build. Please try again.";
+      setError(msg);
+      toast.error("Could not save build", { description: msg });
     } finally {
       setBusy(null);
     }
@@ -380,8 +388,14 @@ export default function PcBuilderPage() {
       const data = await apiClient<{ cart: CartResult }>(`/api/v1/builds/${target.id}/add-to-cart`, { method: "POST" });
       emitCartChange(data.cart);
       setAdded(true);
+      toast.success("Added to cart", {
+        description: "Every part in this build is now in your cart.",
+        action: { label: "View cart", onClick: () => router.push("/cart") },
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add the build to your cart. Please try again.");
+      const msg = err instanceof Error ? err.message : "Could not add the build to your cart. Please try again.";
+      setError(msg);
+      toast.error("Could not add to cart", { description: msg });
     } finally {
       setBusy(null);
     }
@@ -399,8 +413,13 @@ export default function PcBuilderPage() {
       });
       setSavedBuild(data.build);
       if (data.build.is_public) setNotice("Build is now public — copy the link below to share it.");
+      toast.success(data.build.is_public ? "Build is now public" : "Build is now private", {
+        description: data.build.is_public ? "Copy the link to share it." : "Only you can see this build now.",
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not change the build's visibility.");
+      const msg = err instanceof Error ? err.message : "Could not change the build's visibility.";
+      setError(msg);
+      toast.error("Could not update visibility", { description: msg });
     } finally {
       setBusy(null);
     }
@@ -413,8 +432,10 @@ export default function PcBuilderPage() {
       await navigator.clipboard.writeText(url);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
+      toast.success("Link copied", { description: "The public build URL is on your clipboard." });
     } catch {
       setError("Could not copy automatically — select the link and copy it manually.");
+      toast.error("Could not copy link", { description: "Select the link and copy it manually." });
     }
   }
 

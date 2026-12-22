@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { HideOnAdmin } from "@/components/site-chrome-visibility";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { Toaster } from "@/components/ui/toaster";
 
 import "./globals.css";
 
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <HideOnAdmin>
           <SiteFooter />
         </HideOnAdmin>
+        <Toaster />
       </body>
     </html>
   );

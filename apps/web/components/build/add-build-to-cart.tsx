@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, LoaderCircle, ShoppingCart } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { apiClient, getSession, type BuildView, type CartResult, type SessionUser } from "@/lib/api";
@@ -25,6 +27,7 @@ interface AddBuildToCartProps {
  * - another signed-in visitor → duplicate ("remix") into their account, then add to cart.
  */
 export function AddBuildToCart({ buildId, buildSlug, ownerId, canOrder, blockedReason, className }: AddBuildToCartProps) {
+  const router = useRouter();
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -56,8 +59,14 @@ export function AddBuildToCart({ buildId, buildSlug, ownerId, canOrder, blockedR
       const data = await apiClient<{ cart: CartResult }>(`/api/v1/builds/${targetId}/add-to-cart`, { method: "POST" });
       emitCartChange(data.cart);
       setDone(true);
+      toast.success(isOwner ? "Added to cart" : "Build copied & added to cart", {
+        description: "Every part from this build is now in your cart.",
+        action: { label: "View cart", onClick: () => router.push("/cart") },
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add this build to your cart.");
+      const msg = err instanceof Error ? err.message : "Could not add this build to your cart.";
+      setError(msg);
+      toast.error("Could not add to cart", { description: msg });
     } finally {
       setBusy(false);
     }

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { Minus, Plus, ShoppingCart } from "lucide-react";
 
+import { toast } from "sonner";
+
 import { Button } from "@/components/ui/button";
 import { apiClient, type CartResult } from "@/lib/api";
 import { emitCartChange } from "@/lib/cart-events";
@@ -27,8 +29,11 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
       });
       emitCartChange(data.cart);
       setMessage(`Added ${qty} to cart.`);
+      toast.success("Added to cart", { description: `${qty} item${qty === 1 ? "" : "s"} added — your cart badge is updated.` });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add to cart");
+      const msg = err instanceof Error ? err.message : "Could not add to cart";
+      setError(msg);
+      toast.error("Could not add to cart", { description: msg });
     } finally {
       setBusy(false);
     }

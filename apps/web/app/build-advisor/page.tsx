@@ -2,7 +2,9 @@
 
 import type { Intent } from "@rigbd/shared";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AlertTriangle,
   ArrowRight,
@@ -65,6 +67,7 @@ function itemOrder(slug: string): number {
 }
 
 export default function BuildAdvisorPage() {
+  const router = useRouter();
   const [text, setText] = useState("");
   const [extracting, setExtracting] = useState(false);
   const [extractInfo, setExtractInfo] = useState<ExtractResult | null>(null);
@@ -186,6 +189,7 @@ export default function BuildAdvisorPage() {
       const message = err instanceof Error ? err.message : "Build failed";
       if (/login required|unauthorized/i.test(message)) setAuthed(false);
       setError(message);
+      toast.error("Could not build your PC", { description: message });
     } finally {
       setBuilding(false);
     }
@@ -207,7 +211,9 @@ export default function BuildAdvisorPage() {
       setSwapFor(category);
       setSwapOptions(data.options);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load swap options");
+      const msg = err instanceof Error ? err.message : "Could not load swap options";
+      setError(msg);
+      toast.error("Could not load swap options", { description: msg });
     } finally {
       setBusyCat(null);
     }
@@ -228,8 +234,11 @@ export default function BuildAdvisorPage() {
       setSwapFor(null);
       setSwapOptions([]);
       setNotice("Part swapped — RigCheck re-verified the build.");
+      toast.success("Part swapped", { description: "RigCheck re-verified the whole build." });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Swap failed RigCheck");
+      const msg = err instanceof Error ? err.message : "Swap failed RigCheck";
+      setError(msg);
+      toast.error("Swap failed RigCheck", { description: msg });
     } finally {
       setBusyCat(null);
     }
@@ -244,8 +253,14 @@ export default function BuildAdvisorPage() {
       const data = await apiClient<{ cart: CartResult }>(`/api/v1/builds/${build.id}/add-to-cart`, { method: "POST" });
       emitCartChange(data.cart);
       setAdded(true);
+      toast.success("Added to cart", {
+        description: "Every part from this build is now in your cart.",
+        action: { label: "View cart", onClick: () => router.push("/cart") },
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add build to cart");
+      const msg = err instanceof Error ? err.message : "Could not add build to cart";
+      setError(msg);
+      toast.error("Could not add to cart", { description: msg });
     } finally {
       setAdding(false);
     }
@@ -261,8 +276,11 @@ export default function BuildAdvisorPage() {
       });
       setBuild(data.build);
       setNotice("Build is now public — copy the link below to share it.");
+      toast.success("Build is now public", { description: "Copy the link below to share it." });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not share build");
+      const msg = err instanceof Error ? err.message : "Could not share build";
+      setError(msg);
+      toast.error("Could not share build", { description: msg });
     }
   }
 
@@ -272,8 +290,10 @@ export default function BuildAdvisorPage() {
       await navigator.clipboard.writeText(`${window.location.origin}/build/${build.public_slug}`);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
+      toast.success("Link copied", { description: "The public build URL is on your clipboard." });
     } catch {
       setError("Could not copy automatically — select the link and copy it.");
+      toast.error("Could not copy link", { description: "Select the link and copy it." });
     }
   }
 

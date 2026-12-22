@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   ArrowRight,
   CheckCircle2,
@@ -61,6 +63,7 @@ function checkSummary(build: BuildView): { tone: "ok" | "warn" | "bad"; text: st
 }
 
 export default function MyBuildsPage() {
+  const router = useRouter();
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
   const [builds, setBuilds] = useState<BuildView[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -124,8 +127,14 @@ export default function MyBuildsPage() {
       const data = await apiClient<{ cart: CartResult }>(`/api/v1/builds/${build.id}/add-to-cart`, { method: "POST" });
       emitCartChange(data.cart);
       setAddedId(build.id);
+      toast.success("Added to cart", {
+        description: build.title ?? "All parts from this build are in your cart.",
+        action: { label: "View cart", onClick: () => router.push("/cart") },
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add the build to your cart.");
+      const msg = err instanceof Error ? err.message : "Could not add the build to your cart.";
+      setError(msg);
+      toast.error("Could not add build to cart", { description: msg });
     } finally {
       setBusyId(null);
     }
@@ -142,8 +151,13 @@ export default function MyBuildsPage() {
       });
       replaceBuild(data.build);
       setNotice(data.build.is_public ? "Build is now public — copy its link to share it." : "Build is now private. Only you can open it.");
+      toast.success(data.build.is_public ? "Build is now public" : "Build is now private", {
+        description: data.build.title ?? undefined,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not change the build's visibility.");
+      const msg = err instanceof Error ? err.message : "Could not change the build's visibility.";
+      setError(msg);
+      toast.error("Could not update visibility", { description: msg });
     } finally {
       setBusyId(null);
     }
@@ -155,8 +169,10 @@ export default function MyBuildsPage() {
       await navigator.clipboard.writeText(`${window.location.origin}/build/${build.public_slug}`);
       setCopiedId(build.id);
       window.setTimeout(() => setCopiedId((cur) => (cur === build.id ? null : cur)), 2200);
+      toast.success("Link copied", { description: build.title ?? "Public build URL copied to your clipboard." });
     } catch {
       setError("Could not copy automatically — open the build and copy the URL from the address bar.");
+      toast.error("Could not copy link");
     }
   }
 
@@ -168,8 +184,11 @@ export default function MyBuildsPage() {
       const data = await apiClient<{ build: BuildView }>(`/api/v1/builds/${build.id}/duplicate`, { method: "POST" });
       setBuilds((prev) => (prev ? [data.build, ...prev] : [data.build]));
       setNotice("A private copy was created. Open it in the manual builder to customise it.");
+      toast.success("Build duplicated", { description: data.build.title ?? "A private copy was created." });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not duplicate the build.");
+      const msg = err instanceof Error ? err.message : "Could not duplicate the build.";
+      setError(msg);
+      toast.error("Could not duplicate build", { description: msg });
     } finally {
       setBusyId(null);
     }
@@ -184,8 +203,11 @@ export default function MyBuildsPage() {
       setBuilds((prev) => (prev ? prev.filter((b) => b.id !== build.id) : prev));
       setDeleteArmed(null);
       setNotice("Build deleted.");
+      toast.success("Build deleted", { description: build.title ?? undefined });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the build.");
+      const msg = err instanceof Error ? err.message : "Could not delete the build.";
+      setError(msg);
+      toast.error("Could not delete build", { description: msg });
     } finally {
       setBusyId(null);
     }
@@ -208,8 +230,11 @@ export default function MyBuildsPage() {
       replaceBuild(data.build);
       setEditingId(null);
       setNotice("Build renamed.");
+      toast.success("Build renamed", { description: data.build.title ?? nextTitle });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not rename the build.");
+      const msg = err instanceof Error ? err.message : "Could not rename the build.";
+      setError(msg);
+      toast.error("Could not rename build", { description: msg });
     } finally {
       setBusyId(null);
     }
