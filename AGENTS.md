@@ -83,28 +83,54 @@ scripts/research/    Python research collectors/curators (not app runtime)
   `docs/PROMPTS.md`; raw dumps under `research/raw/` are gitignored except
   `seed_catalog_v3.json`.
 
-## Design system (frontend)
+## Design system (frontend) — "solder mask & silkscreen"
 
-- Direction: "hardware datasheet / workshop". Tokens live in
-  `apps/web/app/globals.css` (`:root` light warm-paper, `.dark` carbon;
-  `--primary` vermilion, `--success`/`--warning`, `--shadow-ink`).
-  Utility classes: `.label-mono`, `.bg-dotgrid`, `.hard-shadow(-sm)`,
-  `.hover-lift`, `.field`, `.tabular`, `.rise`, `.marquee`.
-- Fonts (next/font in `app/layout.tsx`): Anton (`font-display`), IBM Plex Sans
-  (`font-sans`), JetBrains Mono (`font-mono`). Use `label-mono` eyebrows like
-  `[ 01 ] Section` + `font-display` uppercase headings; prices/numbers `font-mono tabular`.
+- Tokens in `apps/web/app/globals.css`: light = silkscreen paper (`--background
+  #f1f4ed`, ink `#0e231b`, copper `--primary #a65a0b`); dark = solder-mask green
+  (`--background #0a2219`, card `#0f2e23`, copper `#eeb24c`); plus `--success`,
+  `--warning`, `--board`, `--trace`. Utilities: `.font-display`, `.tag`
+  (Rajdhani technical labels, sentence case), `.tabular`, `.field`,
+  `.trace-rule`, `.board-in`.
+- Fonts (next/font in `app/layout.tsx`): **Saira Condensed** (`font-display`,
+  headings, natural case), **Hind Siliguri** (`font-sans`, covers Bangla+Latin —
+  the UI has a Bangla tagline and Bangla hero line), **Rajdhani** (`font-mono`
+  in Tailwind — prices, ref designators, dates via `tabular`).
+- Visual language: PCB motifs (chip-mark logo `components/chip-mark.tsx`,
+  `components/board-traces.tsx` routing SVG, pad-ring bullets, BOM table with
+  U1/J1/PS1 refs), no ALL-CAPS tracked eyebrows, no emoji, no hard shadows, no
+  numbered badges unless the content is a real sequence. Avoid generic AI-design
+  tells (cream+terracotta, accent-word headlines, dotted meta strings, arrow-
+  suffixed links).
+- Copy is production-tone: no "demo/illustrative" text in the UI. Footer is
+  `components/site-footer.tsx` (brand, Shop/Build/Account columns, services strip).
 - Theme: `components/theme-toggle.tsx` (useSyncExternalStore + MutationObserver),
   inline init script in layout head sets `.dark` from `localStorage(rigbd-theme)`
-  or system preference before paint; `color-scheme` + theme-color updated. Never
-  hardcode light/dark colours — use tokens (`bg-card`, `text-muted-foreground`,
-  `border-foreground/25`, `text-success`, `bg-warning/10`...).
-- Images: always `components/product-image.tsx` (next/image with explicit
-  width/height + branded fallback on 403/404; `compact` for small thumbs).
-  Wrappers must be `relative` + fixed aspect/size. Hotlinked demo reference
-  images can 403 — fallback handles it; do not copy retailer photos.
-- Forms: inputs live inside `<form onSubmit>` (Enter submits); every control has
-  a label; async results in `aria-live="polite"`. `app/not-found.tsx`, `app/icon.svg`
-  are branded. `components/ui/button.tsx` variants are the only button styles.
+  or system preference before paint, theme-color light `#f1f4ed` / dark `#0a2219`.
+  Use tokens only (`bg-card`, `text-muted-foreground`, `border-border`,
+  `text-success`, `bg-warning/10`, `text-primary`).
+- Images: always `components/product-image.tsx` (next/image, explicit
+  width/height, branded fallback on 403/404; `compact` for small thumbs).
+  Wrappers must be `relative` + fixed aspect/size. Reference-image hotlinks can
+  403 (placeholder shows). Never copy retailer photos.
+- Forms: inputs inside `<form onSubmit>` (Enter submits); labels/aria; async
+  results in `aria-live`. `app/not-found.tsx`, `app/icon.svg` branded.
+  `components/ui/button.tsx` variants are the only button styles.
+
+## Deployment (live)
+
+- Web: Vercel project `rigbd-web` (root `apps/web`, framework nextjs), env
+  `API_INTERNAL_URL=https://rigbd-api-atikurrahaman0304gmailcoms-projects.vercel.app`.
+- API: Vercel project `rigbd-api` (root `apps/api`, region `sin1`, framework
+  null, `apps/api/vercel.json` rewrites `/*` → `api/index.ts`; `public/`
+  placeholder satisfies the static output dir check). Env lives in Vercel
+  project settings (same keys as `.env.local`). Stripe webhook endpoint
+  registered at `https://rigbd-api-…vercel.app/api/v1/payments/webhook/stripe`.
+- CLI: run `vercel --prod --yes` from the repo root with root `.vercel` linked
+  to the target project (`vercel link --yes --project rigbd-web|rigbd-api
+  --scope atikurrahaman0304gmailcoms-projects`). Both projects are connected to
+  GitHub `Atik203/rigbd` (pushes to main can trigger deploys).
+- DB options (`apps/api/src/db.ts`): `prepare:false` (Supabase transaction
+  pooler) and `ssl:"require"` for non-localhost hosts.
 
 ## Conventions
 

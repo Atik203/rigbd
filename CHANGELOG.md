@@ -6,7 +6,13 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
-### Changed — UI/UX redesign (datasheet/workshop theme)
+### Deployment (Vercel)
+
+- Web (`rigbd-web`) and API (`rigbd-api`, Express as a serverless function, region sin1) deployed to Vercel production with env vars, pooler-safe Postgres options (`prepare:false`, TLS), `/api` rewrites, and a real Stripe webhook endpoint. Live production smoke: login, OpenAI intent extraction, build (৳149,445), cart, Stripe PaymentIntent → card confirm → webhook → order paid.
+- Production-tone copy: removed demo/illustrative wording across the storefront; added a multi-column footer (shop/build/account + services strip); cleaned seeded product descriptions; renamed seeded account display names; header strip now shows delivery offer.
+- Second design pass ("solder-mask & silkscreen"): PCB green + copper palette (light silkscreen / dark solder-mask), Hind Siliguri (Bangla + Latin), Saira Condensed display, Rajdhani numerals, chip mark logo with Bangla tagline, bill-of-materials hero card, board traces, trace-rule dividers, pad-ring tiles; removed previous cream/terracotta look, eyebrows, hard shadows and numbered-everything pattern. `check_ui`: 0 issues and 0px overflow at 375/1280 on all pages.
+
+### Changed — UI/UX redesign (datasheet/workshop theme — superseded by the pass above)
 
 - New design system: Anton + IBM Plex Sans + JetBrains Mono, warm-paper light /
   carbon dark token sets, vermilion accent, dot-grid backgrounds, hard-offset
