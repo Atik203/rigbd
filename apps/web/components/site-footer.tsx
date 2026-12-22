@@ -1,99 +1,112 @@
 import Link from "next/link";
-import { CreditCard, MapPin, Truck } from "lucide-react";
+import { ArrowRight, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
 
 import { ChipMark } from "@/components/chip-mark";
+import { NAV_GROUPS, categoryMeta } from "@/lib/catalog";
 
-const SHOP_LINKS = [
-  { href: "/catalog?category=processor", label: "Processors" },
-  { href: "/catalog?category=graphics-card", label: "Graphics cards" },
-  { href: "/catalog?category=motherboard", label: "Motherboards" },
-  { href: "/catalog?category=ram", label: "Memory" },
-  { href: "/catalog?category=storage", label: "Storage" },
-  { href: "/catalog", label: "All departments" },
-];
-
-const BUILD_LINKS = [
-  { href: "/build-advisor", label: "Build Advisor" },
-  { href: "/catalog?category=laptop", label: "Laptops" },
-  { href: "/catalog?category=monitor", label: "Monitors" },
-  { href: "/catalog?category=keyboard", label: "Keyboards" },
-  { href: "/catalog?category=headset", label: "Headsets" },
-];
-
-const ACCOUNT_LINKS = [
-  { href: "/cart", label: "Cart" },
-  { href: "/orders", label: "Orders" },
-  { href: "/login", label: "Log in" },
-  { href: "/register", label: "Create account" },
-  { href: "/seller/apply", label: "Sell on RigBd" },
-];
-
-const SERVICES = [
-  { icon: Truck, title: "Delivery across Bangladesh", note: "Free delivery on orders over ৳50,000" },
-  { icon: CreditCard, title: "Secure card payments", note: "Payments processed by Stripe" },
+const TRUST = [
+  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · ৳60 per seller below" },
+  { icon: CreditCard, title: "Secure card payments", note: "Processed by Stripe" },
+  { icon: ShieldCheck, title: "RigCheck-verified builds", note: "Socket, power and clearance proven" },
   { icon: MapPin, title: "Based in Dhaka", note: "Serving customers nationwide" },
 ];
 
-function FooterColumn({ title, links }: { title: string; links: Array<{ href: string; label: string }> }) {
+const UTILITY_LINKS = [
+  { href: "/orders", label: "Track an order" },
+  { href: "/cart", label: "Cart" },
+  { href: "/build-advisor", label: "Build Advisor" },
+  { href: "/seller/apply", label: "Sell on RigBd" },
+];
+
+function FooterLink({ href, label }: { href: string; label: string }) {
   return (
-    <div>
-      <h2 className="font-display text-lg text-foreground">{title}</h2>
-      <ul className="mt-3 flex flex-col gap-2">
-        {links.map((l) => (
-          <li key={l.href}>
-            <Link href={l.href} className="text-sm text-muted-foreground transition-colors hover:text-primary">
-              {l.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Link href={href} prefetch={false} className="text-sm text-chrome-muted transition-colors hover:text-chrome-accent">
+      {label}
+    </Link>
   );
 }
 
 export function SiteFooter() {
   return (
-    <footer className="mt-16 border-t border-border bg-card">
-      <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-[1.3fr_0.7fr_0.7fr_0.7fr]">
-          <div>
-            <Link href="/" className="flex items-center gap-2.5 text-foreground" aria-label="RigBd home">
-              <ChipMark className="h-9 w-9 shrink-0" />
-              <span className="leading-none">
-                <span className="block font-display text-2xl leading-none tracking-tight">RigBd</span>
-                <span className="mt-1 block text-[11px] text-muted-foreground" lang="bn">
-                  টেক শপ ও পিসি বিল্ডার
-                </span>
+    <footer className="on-chrome mt-16 border-t border-chrome-line bg-chrome-deep text-chrome-fg">
+      {/* Trust strip */}
+      <div className="border-b border-chrome-line">
+        <ul className="container-page grid gap-4 py-7 sm:grid-cols-2 lg:grid-cols-4">
+          {TRUST.map((item) => (
+            <li key={item.title} className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-control)] border border-chrome-line bg-white/[0.05] text-chrome-accent">
+                <item.icon className="size-[18px]" aria-hidden="true" />
               </span>
-            </Link>
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Computer components, laptops, monitors and gaming gear from independent shops —
-              with a Build Advisor that checks every part against the live catalog before you
-              buy.
-            </p>
-          </div>
-          <FooterColumn title="Shop" links={SHOP_LINKS} />
-          <FooterColumn title="Build" links={BUILD_LINKS} />
-          <FooterColumn title="Account" links={ACCOUNT_LINKS} />
-        </div>
-
-        <div className="mt-10 grid gap-4 border-t border-border pt-8 sm:grid-cols-3">
-          {SERVICES.map((s) => (
-            <div key={s.title} className="flex items-start gap-3">
-              <s.icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
-              <div>
-                <p className="text-sm font-semibold">{s.title}</p>
-                <p className="text-xs text-muted-foreground">{s.note}</p>
-              </div>
-            </div>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-chrome-fg">{item.title}</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-chrome-muted">{item.note}</span>
+              </span>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
 
-      <div className="border-t border-border">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>© {new Date().getFullYear()} RigBd. All rights reserved.</p>
-          <p>Prices in Bangladeshi Taka (৳)</p>
+      <div className="container-page grid gap-10 py-12 lg:grid-cols-[1.35fr_repeat(4,minmax(0,1fr))]">
+        <div className="max-w-sm">
+          <Link href="/" className="inline-flex items-center gap-2.5 text-chrome-fg" aria-label="RigBd home">
+            <ChipMark className="h-10 w-10 shrink-0" />
+            <span className="leading-none">
+              <span className="block font-display text-2xl leading-none tracking-tight">RigBd</span>
+              <span lang="bn" className="mt-1 block text-[11px] leading-none text-chrome-muted">
+                টেক শপ ও পিসি বিল্ডার
+              </span>
+            </span>
+          </Link>
+          <p className="mt-4 text-sm leading-relaxed text-chrome-muted">
+            Computer components, laptops, monitors and gaming gear from independent shops across Bangladesh — with
+            RigCheck proving every build before you buy.
+          </p>
+          <div className="mt-5 rounded-[var(--radius-card)] border border-chrome-line bg-white/[0.04] p-4">
+            <p className="font-display text-lg leading-tight">Can&apos;t pick a part? Start with your budget.</p>
+            <Link
+              href="/build-advisor"
+              prefetch={false}
+              className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-chrome-accent px-3 text-xs font-bold text-[#1b1202] hover:brightness-105"
+            >
+              Open Build Advisor
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+
+        {NAV_GROUPS.map((group) => (
+          <nav key={group.id} aria-label={group.label}>
+            <h2 className="font-display text-base leading-none text-chrome-fg">{group.label}</h2>
+            <ul className="mt-4 flex flex-col gap-2.5">
+              {group.slugs.map((slug) => {
+                const meta = categoryMeta(slug);
+                return (
+                  <li key={slug}>
+                    <FooterLink href={`/catalog?category=${slug}`} label={meta.label} />
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        ))}
+      </div>
+
+      <div className="border-t border-chrome-line">
+        <div className="container-page flex flex-col gap-4 py-5 md:flex-row md:items-center md:justify-between">
+          <nav aria-label="Account and orders">
+            <ul className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              {UTILITY_LINKS.map((link) => (
+                <li key={link.href}>
+                  <FooterLink href={link.href} label={link.label} />
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="flex flex-col gap-1 text-xs text-chrome-muted sm:flex-row sm:items-center sm:gap-4">
+            <p>© {new Date().getFullYear()} RigBd. All rights reserved.</p>
+            <span aria-hidden="true" className="hidden h-3 w-px bg-chrome-line sm:block" />
+            <p>Prices in BDT (৳) · Card payments via Stripe</p>
+          </div>
         </div>
       </div>
     </footer>

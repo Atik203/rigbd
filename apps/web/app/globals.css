@@ -371,6 +371,43 @@ html[data-header-condensed="true"] {
   }
 }
 
+/* Product detail: anchor offsets, story bars, print. */
+.pdp-anchor {
+  scroll-margin-top: calc(var(--site-header-h) + 60px);
+}
+
+@keyframes story-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.story-bar {
+  transform-origin: left center;
+  animation: story-bar 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media print {
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .pdp-anchor {
+    scroll-margin-top: 0 !important;
+  }
+}
+
 /* Screen-reader only helper for custom widgets */
 .sr-only-focusable:not(:focus):not(:focus-within) {
   position: absolute;
