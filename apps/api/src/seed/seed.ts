@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { hashPassword } from "../auth";
 import { getDb } from "../db";
 import { env } from "../env";
+import { seedMerchandising } from "./merchandising";
 
 /**
  * Demo seed: categories, demo users/sellers, and the curated 1,660-SKU
@@ -163,6 +164,7 @@ async function main(): Promise<void> {
   }
 
   const [{ total }] = await sql`select count(*)::int as total from products`;
+  await seedMerchandising(sql as unknown as Parameters<typeof seedMerchandising>[0]);
   console.log(`SEED DONE products_in_db=${total}`);
   await sql.end();
 }

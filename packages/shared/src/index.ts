@@ -92,3 +92,64 @@ export const intentSchema = z.object({
   missingFields: z.array(z.string()).default([]),
 });
 export type Intent = z.infer<typeof intentSchema>;
+
+// Storefront merchandising (admin-managed banners shown on the home page & top strip)
+export const BANNER_PLACEMENTS = ["home_hero", "home_promo", "top_strip"] as const;
+export const BANNER_THEMES = ["board", "copper", "silkscreen", "ink"] as const;
+
+const bannerFieldsSchema = z.object({
+  placement: z.enum(BANNER_PLACEMENTS),
+  badge: z.string().trim().max(40).nullable().optional(),
+  title: z.string().trim().min(2).max(120),
+  subtitle: z.string().trim().max(400).nullable().optional(),
+  imageUrl: z
+    .union([z.string().trim().url().max(1200), z.literal("")])
+    .nullable()
+    .optional(),
+  ctaLabel: z.string().trim().max(40).nullable().optional(),
+  ctaHref: z
+    .string()
+    .trim()
+    .max(400)
+    .regex(/^(\/|https?:\/\/)/, "Use a path starting with / or a full URL")
+    .nullable()
+    .optional(),
+  secondaryCtaLabel: z.string().trim().max(40).nullable().optional(),
+  secondaryCtaHref: z
+    .string()
+    .trim()
+    .max(400)
+    .regex(/^(\/|https?:\/\/)/, "Use a path starting with / or a full URL")
+    .nullable()
+    .optional(),
+  theme: z.enum(BANNER_THEMES),
+  sortOrder: z.coerce.number().int().min(0).max(999),
+  isActive: z.boolean(),
+  startsAt: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Invalid start date")
+    .nullable()
+    .optional(),
+  endsAt: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Invalid end date")
+    .nullable()
+    .optional(),
+});
+
+export const bannerCreateSchema = bannerFieldsSchema.extend({
+  placement: z.enum(BANNER_PLACEMENTS).default("home_hero"),
+  theme: z.enum(BANNER_THEMES).default("board"),
+  sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+  isActive: z.boolean().default(true),
+});
+export const bannerUpdateSchema = bannerFieldsSchema.partial();
+
+export type BannerCreateInput = z.infer<typeof bannerCreateSchema>;
+export type BannerUpdateInput = z.infer<typeof bannerUpdateSchema>;
+export type BannerPlacement = (typeof BANNER_PLACEMENTS)[number];
+export type BannerTheme = (typeof BANNER_THEMES)[number];

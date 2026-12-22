@@ -8,10 +8,15 @@ async function parseResult<T>(res: Response): Promise<T> {
   return body.data;
 }
 
-/** Server-side fetch (absolute API URL, no-store so demo data stays fresh). */
-export async function apiServer<T>(path: string): Promise<T> {
-  const res = await fetch(`${SERVER_API_BASE}${path}`, { cache: "no-store" });
+/** Server-side fetch (absolute API URL, no-store so catalog/merch data stays fresh). */
+export async function apiServer<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${SERVER_API_BASE}${path}`, { cache: "no-store", ...init });
   return parseResult<T>(res);
+}
+
+/** Build request init that forwards cookies to the API from a server component. */
+export function withCookie(cookie: string): RequestInit {
+  return { headers: { cookie } };
 }
 
 /** Browser fetch via the Next rewrite proxy (same-origin, cookies included). */
@@ -47,6 +52,9 @@ export interface Category {
   name: string;
   slug: string;
   description: string | null;
+  icon?: string | null;
+  spec_schema?: Record<string, unknown>;
+  sort_order?: number;
 }
 
 export interface ProductListItem {
@@ -55,6 +63,9 @@ export interface ProductListItem {
   slug: string;
   brand: string | null;
   price: string;
+  /** Regular (pre-discount) price; only present while a deal is live. */
+  compare_at_price?: string | null;
+  deal_ends_at?: string | null;
   stock: number;
   image_urls: string[];
   rating_avg: string;
@@ -62,11 +73,13 @@ export interface ProductListItem {
   category_name: string;
   category_slug: string;
   seller_shop_name: string | null;
+  specs?: Record<string, unknown>;
 }
 
 export interface ProductDetail extends ProductListItem {
   description: string | null;
   compare_at_price: string | null;
+  deal_ends_at: string | null;
   specs: Record<string, unknown>;
   seller_slug: string | null;
   seller_location: string | null;
@@ -78,6 +91,54 @@ export interface Review {
   comment: string | null;
   created_at: string;
   reviewer_name: string;
+}
+
+export interface ReviewSummary {
+  total: number;
+  distribution: Record<string, number>;
+}
+
+export interface ProductDetailResult {
+  product: ProductDetail;
+  reviews: Review[];
+  review_summary: ReviewSummary;
+}
+
+export interface Banner {
+  id: string;
+  key?: string | null;
+  placement: "home_hero" | "home_promo" | "top_strip";
+  badge: string | null;
+  title: string;
+  subtitle: string | null;
+  image_url: string | null;
+  cta_label: string | null;
+  cta_href: string | null;
+  secondary_cta_label: string | null;
+  secondary_cta_href: string | null;
+  theme: "board" | "copper" | "silkscreen" | "ink";
+  sort_order: number;
+  is_active?: boolean;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface HomeMerchandising {
+  banners: Banner[];
+  deals: ProductListItem[];
+  counts: { products: number; categories: number };
+}
+
+export interface SearchSuggestions {
+  products: Array<
+    Pick<ProductListItem, "id" | "name" | "slug" | "brand" | "price" | "stock" | "image_urls" | "category_name" | "category_slug"> & {
+      compare_at_price: string | null;
+    }
+  >;
+  categories: Array<{ id: string; name: string; slug: string }>;
+  brands: Array<{ brand: string; products_count: number }>;
 }
 
 export interface ProductsResult {

@@ -1,5 +1,7 @@
 import {
   addressSchema,
+  bannerCreateSchema,
+  bannerUpdateSchema,
   loginSchema,
   paginationQuerySchema,
   productCreateSchema,
@@ -48,8 +50,30 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return schema.parse(body);
 }
 
+/** Normalise a date-ish string to ISO; empty / missing becomes null. */
+function toIsoOrNull(value: string | null | undefined): string | null {
+  if (value === undefined || value === null || value.trim() === "") return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 export function registerRoutes(app: Express): void {
   const sql = getDb();
+
+  // Public product projection with *effective* deal pricing: an expired deal
+  // (deal_ends_at in the past) hides compare_at_price everywhere.
+  const productPublicColumns = sql`
+    p.id, p.seller_id, p.category_id, p.name, p.slug, p.brand, p.description, p.price,
+    case when p.compare_at_price is not null and p.compare_at_price > p.price
+              and (p.deal_ends_at is null or p.deal_ends_at > now())
+         then p.compare_at_price else null end as compare_at_price,
+    p.stock, p.image_urls, p.specs, p.is_active, p.approval_status,
+    p.rating_avg, p.rating_count, p.created_at, p.updated_at,
+    case when p.compare_at_price is not null and p.compare_at_price > p.price
+              and (p.deal_ends_at is null or p.deal_ends_at > now())
+         then p.deal_ends_at else null end as deal_ends_at`;
+  const activeDealWhere = sql`p.compare_at_price is not null and p.compare_at_price > p.price
+    and (p.deal_ends_at is null or p.deal_ends_at > now())`;
 
   function httpError(status: number, code: string, message: string): Error {
     return Object.assign(new Error(message), { statusCode: status, code });
@@ -195,6 +219,11 @@ export function registerRoutes(app: Express): void {
     const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : null;
     const minRating = req.query.minRating ? Number(req.query.minRating) : null;
     const inStock = req.query.inStock === "1" || req.query.inStock === "true";
+    const onSale =
+      req.query.deal === "1" ||
+      req.query.deal === "true" ||
+      req.query.onSale === "1" ||
+      req.query.onSale === "true";
     const sortKey = typeof req.query.sort === "string" ? req.query.sort : "featured";
 
     let where = sql`where p.is_active = true and p.approval_status = 'approved'`;
@@ -208,16 +237,19 @@ export function registerRoutes(app: Express): void {
     if (maxPrice !== null && Number.isFinite(maxPrice)) where = sql`${where} and p.price <= ${maxPrice}`;
     if (minRating !== null && Number.isFinite(minRating)) where = sql`${where} and p.rating_avg >= ${minRating}`;
     if (inStock) where = sql`${where} and p.stock > 0`;
+    if (onSale) where = sql`${where} and ${activeDealWhere}`;
 
     let order = sql`order by p.rating_count desc, p.rating_avg desc, p.created_at desc`;
     if (sortKey === "price-asc") order = sql`order by p.price asc`;
     else if (sortKey === "price-desc") order = sql`order by p.price desc`;
     else if (sortKey === "rating") order = sql`order by p.rating_avg desc, p.rating_count desc`;
     else if (sortKey === "newest") order = sql`order by p.created_at desc`;
+    else if (sortKey === "discount")
+      order = sql`order by case when p.compare_at_price > p.price and (p.deal_ends_at is null or p.deal_ends_at > now()) then (p.compare_at_price - p.price) / p.compare_at_price else 0 end desc, p.rating_count desc`;
 
     const offset = (pg.page - 1) * pg.pageSize;
     const items = await sql`
-      select p.*, c.name as category_name, c.slug as category_slug, s.shop_name as seller_shop_name
+      select ${productPublicColumns}, c.name as category_name, c.slug as category_slug, s.shop_name as seller_shop_name
       from products p
       join categories c on c.id = p.category_id
       left join sellers s on s.id = p.seller_id
@@ -237,9 +269,80 @@ export function registerRoutes(app: Express): void {
     ok(res, { brands: rows });
   }));
 
+  // Header search suggestions: products + matching categories + matching brands.
+  app.get("/api/v1/search/suggest", wrap(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (q.length < 2) return ok(res, { products: [], categories: [], brands: [] });
+    const pat = `%${q.replace(/[%_]/g, "\\$&")}%`;
+    const products = await sql`
+      select p.id, p.name, p.slug, p.brand, p.price, p.stock, p.image_urls,
+             c.name as category_name, c.slug as category_slug,
+             case when p.compare_at_price is not null and p.compare_at_price > p.price
+                       and (p.deal_ends_at is null or p.deal_ends_at > now())
+                  then p.compare_at_price else null end as compare_at_price
+      from products p join categories c on c.id = p.category_id
+      where p.is_active = true and p.approval_status = 'approved'
+        and (p.name ilike ${pat} or p.brand ilike ${pat})
+      order by p.rating_count desc, p.rating_avg desc
+      limit 6`;
+    const categories = await sql`
+      select id, name, slug from categories
+      where name ilike ${pat} or slug ilike ${pat}
+      order by sort_order asc limit 4`;
+    const brands = await sql`
+      select brand, count(*)::int as products_count from products
+      where is_active = true and approval_status = 'approved' and brand ilike ${pat}
+      group by brand order by products_count desc, brand asc limit 4`;
+    ok(res, { products, categories, brands });
+  }));
+
+  // Active banners for chrome (top strip, etc.). Optional placement filter.
+  app.get("/api/v1/banners", wrap(async (req, res) => {
+    const placement = typeof req.query.placement === "string" ? req.query.placement : "";
+    const live = sql`is_active = true and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())`;
+    const banners = placement
+      ? await sql`
+          select id, placement, badge, title, subtitle, image_url, cta_label, cta_href,
+                 secondary_cta_label, secondary_cta_href, theme, sort_order
+          from banners where ${live} and placement = ${placement}
+          order by sort_order asc, created_at asc`
+      : await sql`
+          select id, placement, badge, title, subtitle, image_url, cta_label, cta_href,
+                 secondary_cta_label, secondary_cta_href, theme, sort_order
+          from banners where ${live}
+          order by placement asc, sort_order asc, created_at asc`;
+    ok(res, { banners });
+  }));
+
+  // Home merchandising payload: active banners (hero/promo/top strip) + live deals.
+  app.get("/api/v1/merchandising/home", wrap(async (_req, res) => {
+    const banners = await sql`
+      select id, placement, badge, title, subtitle, image_url, cta_label, cta_href,
+             secondary_cta_label, secondary_cta_href, theme, sort_order
+      from banners
+      where is_active = true
+        and (starts_at is null or starts_at <= now())
+        and (ends_at is null or ends_at > now())
+      order by placement asc, sort_order asc, created_at asc`;
+    const deals = await sql`
+      select ${productPublicColumns}, c.name as category_name, c.slug as category_slug,
+             s.shop_name as seller_shop_name
+      from products p
+      join categories c on c.id = p.category_id
+      left join sellers s on s.id = p.seller_id
+      where p.is_active = true and p.approval_status = 'approved' and ${activeDealWhere}
+      order by (p.compare_at_price - p.price) / p.compare_at_price desc, p.rating_count desc
+      limit 10`;
+    const [{ products: totalProducts }] = await sql`
+      select count(*)::int as products from products
+      where is_active = true and approval_status = 'approved'`;
+    const [{ categories: totalCategories }] = await sql`select count(*)::int as categories from categories`;
+    ok(res, { banners, deals, counts: { products: totalProducts, categories: totalCategories } });
+  }));
+
   app.get("/api/v1/products/:slug", wrap(async (req, res) => {
     const [product] = await sql`
-      select p.*, c.name as category_name, c.slug as category_slug,
+      select ${productPublicColumns}, c.name as category_name, c.slug as category_slug,
              s.shop_name as seller_shop_name, s.slug as seller_slug, s.location as seller_location
       from products p
       join categories c on c.id = p.category_id
@@ -250,7 +353,16 @@ export function registerRoutes(app: Express): void {
       select r.id, r.rating, r.comment, r.created_at, u.name as reviewer_name
       from reviews r join users u on u.id = r.user_id
       where r.product_id = ${product.id} order by r.created_at desc limit 50`;
-    ok(res, { product, reviews });
+    const distRows = (await sql`
+      select rating, count(*)::int as count from reviews
+      where product_id = ${product.id} group by rating`) as unknown as Array<{ rating: number; count: number }>;
+    const distribution: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+    let total = 0;
+    for (const row of distRows) {
+      distribution[String(row.rating)] = row.count;
+      total += row.count;
+    }
+    ok(res, { product, reviews, review_summary: { total, distribution } });
   }));
 
   app.post("/api/v1/products/:id/reviews", requireAuth, wrap(async (req, res) => {
@@ -389,22 +501,145 @@ export function registerRoutes(app: Express): void {
 
   app.get("/api/v1/admin/products", requireRole("admin"), wrap(async (req, res) => {
     const approval = typeof req.query.approval === "string" ? req.query.approval : "";
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const hasOffer = req.query.offer === "1" || req.query.offer === "true";
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 100) || 100));
     let where = sql`where true`;
     if (approval) where = sql`${where} and p.approval_status = ${approval}`;
+    if (hasOffer) where = sql`${where} and p.compare_at_price is not null`;
+    if (q) {
+      const pat = `%${q.replace(/[%_]/g, "\\$&")}%`;
+      where = sql`${where} and (p.name ilike ${pat} or p.brand ilike ${pat} or p.slug ilike ${pat})`;
+    }
     const rows = await sql`
-      select p.*, c.name as category_name, s.shop_name as seller_shop_name
+      select p.*, c.name as category_name, c.slug as category_slug, s.shop_name as seller_shop_name
       from products p join categories c on c.id = p.category_id
       left join sellers s on s.id = p.seller_id
-      ${where} order by p.created_at desc limit 100`;
+      ${where}
+      order by case when p.compare_at_price is not null then 0 else 1 end, p.updated_at desc
+      limit ${limit}`;
     ok(res, { items: rows });
   }));
 
-  app.patch("/api/v1/admin/products/:id", requireRole("admin"), wrap(async (req, res) => {
-    const input = parse(z.object({ approvalStatus: z.enum(["pending", "approved", "rejected"]) }), req.body);
+  app.get("/api/v1/admin/products/:id", requireRole("admin"), wrap(async (req, res) => {
     const [product] = await sql`
-      update products set approval_status = ${input.approvalStatus} where id = ${req.params.id} returning *`;
+      select p.*, c.name as category_name, c.slug as category_slug, s.shop_name as seller_shop_name
+      from products p join categories c on c.id = p.category_id
+      left join sellers s on s.id = p.seller_id
+      where p.id = ${req.params.id}`;
     if (!product) return fail(res, 404, "NOT_FOUND", "Product not found");
     ok(res, { product });
+  }));
+
+  app.patch("/api/v1/admin/products/:id", requireRole("admin"), wrap(async (req, res) => {
+    const input = parse(
+      z
+        .object({
+          approvalStatus: z.enum(["pending", "approved", "rejected"]).optional(),
+          price: z.coerce.number().positive().optional(),
+          compareAtPrice: z.coerce.number().positive().nullable().optional(),
+          dealEndsAt: z
+            .string()
+            .trim()
+            .max(40)
+            .refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Invalid offer end date")
+            .nullable()
+            .optional(),
+        })
+        .refine(
+          (v) =>
+            v.approvalStatus !== undefined ||
+            v.price !== undefined ||
+            v.compareAtPrice !== undefined ||
+            v.dealEndsAt !== undefined,
+          { message: "Nothing to update" },
+        ),
+      req.body,
+    );
+    const [existing] = await sql`select * from products where id = ${req.params.id}`;
+    if (!existing) return fail(res, 404, "NOT_FOUND", "Product not found");
+    const nextApproval = input.approvalStatus ?? existing.approval_status;
+    const nextPrice = input.price ?? Number(existing.price);
+    const nextCompare =
+      input.compareAtPrice !== undefined
+        ? input.compareAtPrice
+        : existing.compare_at_price !== null
+          ? Number(existing.compare_at_price)
+          : null;
+    let nextDealEnds: string | null =
+      input.dealEndsAt !== undefined ? toIsoOrNull(input.dealEndsAt) : (existing.deal_ends_at ?? null);
+    if (nextCompare !== null && nextCompare <= nextPrice) {
+      return fail(res, 400, "VALIDATION_ERROR", "Regular price must be higher than the sale price");
+    }
+    if (nextCompare === null) nextDealEnds = null;
+    const [product] = await sql`
+      update products set approval_status = ${nextApproval}, price = ${nextPrice},
+        compare_at_price = ${nextCompare}, deal_ends_at = ${nextDealEnds}
+      where id = ${req.params.id} returning *`;
+    ok(res, { product });
+  }));
+
+  // ------------------------------------------------------------ admin banners
+  app.get("/api/v1/admin/banners", requireRole("admin"), wrap(async (_req, res) => {
+    const banners = await sql`select * from banners order by placement asc, sort_order asc, created_at desc`;
+    ok(res, { banners });
+  }));
+
+  app.post("/api/v1/admin/banners", requireRole("admin"), wrap(async (req, res) => {
+    const input = parse(bannerCreateSchema, req.body);
+    const startsAt = toIsoOrNull(input.startsAt);
+    const endsAt = toIsoOrNull(input.endsAt);
+    if (startsAt && endsAt && new Date(startsAt) > new Date(endsAt)) {
+      return fail(res, 400, "VALIDATION_ERROR", "End date must be after the start date");
+    }
+    const [banner] = await sql`
+      insert into banners (placement, badge, title, subtitle, image_url, cta_label, cta_href,
+        secondary_cta_label, secondary_cta_href, theme, sort_order, is_active, starts_at, ends_at, created_by)
+      values (${input.placement}, ${input.badge?.trim() || null}, ${input.title.trim()}, ${input.subtitle?.trim() || null},
+        ${input.imageUrl?.trim() || null}, ${input.ctaLabel?.trim() || null}, ${input.ctaHref?.trim() || null},
+        ${input.secondaryCtaLabel?.trim() || null}, ${input.secondaryCtaHref?.trim() || null}, ${input.theme},
+        ${input.sortOrder}, ${input.isActive}, ${startsAt}, ${endsAt}, ${req.user!.id})
+      returning *`;
+    ok(res, { banner }, 201);
+  }));
+
+  app.patch("/api/v1/admin/banners/:id", requireRole("admin"), wrap(async (req, res) => {
+    const input = parse(bannerUpdateSchema, req.body);
+    const [existing] = await sql`select * from banners where id = ${req.params.id}`;
+    if (!existing) return fail(res, 404, "NOT_FOUND", "Banner not found");
+    const textOrNull = (next: string | null | undefined, current: string | null): string | null =>
+      next === undefined ? current : next === null ? null : next.trim() || null;
+    const placement = input.placement ?? existing.placement;
+    const badge = textOrNull(input.badge, existing.badge);
+    const title = input.title !== undefined ? input.title.trim() : existing.title;
+    const subtitle = textOrNull(input.subtitle, existing.subtitle);
+    const imageUrl = textOrNull(input.imageUrl, existing.image_url);
+    const ctaLabel = textOrNull(input.ctaLabel, existing.cta_label);
+    const ctaHref = textOrNull(input.ctaHref, existing.cta_href);
+    const secondaryCtaLabel = textOrNull(input.secondaryCtaLabel, existing.secondary_cta_label);
+    const secondaryCtaHref = textOrNull(input.secondaryCtaHref, existing.secondary_cta_href);
+    const theme = input.theme ?? existing.theme;
+    const sortOrder = input.sortOrder ?? existing.sort_order;
+    const isActive = input.isActive ?? existing.is_active;
+    const startsAt = input.startsAt !== undefined ? toIsoOrNull(input.startsAt) : existing.starts_at;
+    const endsAt = input.endsAt !== undefined ? toIsoOrNull(input.endsAt) : existing.ends_at;
+    if (startsAt && endsAt && new Date(startsAt) > new Date(endsAt)) {
+      return fail(res, 400, "VALIDATION_ERROR", "End date must be after the start date");
+    }
+    const [banner] = await sql`
+      update banners set placement = ${placement}, badge = ${badge}, title = ${title}, subtitle = ${subtitle},
+        image_url = ${imageUrl}, cta_label = ${ctaLabel}, cta_href = ${ctaHref},
+        secondary_cta_label = ${secondaryCtaLabel}, secondary_cta_href = ${secondaryCtaHref},
+        theme = ${theme}, sort_order = ${sortOrder}, is_active = ${isActive},
+        starts_at = ${startsAt}, ends_at = ${endsAt}
+      where id = ${req.params.id} returning *`;
+    ok(res, { banner });
+  }));
+
+  app.delete("/api/v1/admin/banners/:id", requireRole("admin"), wrap(async (req, res) => {
+    const [banner] = await sql`delete from banners where id = ${req.params.id} returning id`;
+    if (!banner) return fail(res, 404, "NOT_FOUND", "Banner not found");
+    ok(res, { id: banner.id });
   }));
 
   app.get("/api/v1/admin/stats", requireRole("admin"), wrap(async (_req, res) => {
@@ -412,7 +647,29 @@ export function registerRoutes(app: Express): void {
     const [products] = await sql`select count(*)::int as total from products`;
     const [pendingSellers] = await sql`select count(*)::int as total from sellers where status = 'pending'`;
     const [pendingProducts] = await sql`select count(*)::int as total from products where approval_status = 'pending'`;
-    ok(res, { users: users.total, products: products.total, pending_sellers: pendingSellers.total, pending_products: pendingProducts.total });
+    const [liveBanners] = await sql`
+      select count(*)::int as total from banners
+      where is_active = true and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())`;
+    const [liveDeals] = await sql`
+      select count(*)::int as total from products
+      where is_active = true and approval_status = 'approved' and compare_at_price is not null and compare_at_price > price
+        and (deal_ends_at is null or deal_ends_at > now())`;
+    const [orderStats] = await sql`
+      select count(*)::int as total,
+             count(*) filter (where payment_status = 'paid')::int as paid,
+             coalesce(sum(total) filter (where payment_status = 'paid'), 0)::numeric as paid_revenue
+      from orders`;
+    ok(res, {
+      users: users.total,
+      products: products.total,
+      pending_sellers: pendingSellers.total,
+      pending_products: pendingProducts.total,
+      live_banners: liveBanners.total,
+      live_deals: liveDeals.total,
+      orders: orderStats.total,
+      paid_orders: orderStats.paid,
+      paid_revenue: orderStats.paid_revenue,
+    });
   }));
 
   // ------------------------------------------------------------ cart + checkout (Phase 2)
