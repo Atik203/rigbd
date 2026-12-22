@@ -146,7 +146,7 @@ AI only **understands the request**; deterministic code **selects the parts and 
 | Workflow design | Pipeline: AI intent extraction → human confirmation → deterministic builder → RigCheck assertion → human edit/swap → cart; guided-form path needs no AI |
 | Testing | Compatibility engine unit tests + API tests + E2E; eval dataset of 30 scenarios |
 | Output evaluation | Automated metrics (below) per prompt version with a results table |
-| Documentation | README, `PROMPTS.md`, blueprint, architecture, evaluation report, demo script |
+| Documentation | README, `docs/PROMPTS.md`, blueprint, architecture, evaluation report, demo script |
 | Responsible AI use | Data minimization, guardrails, human-in-the-loop, no invented products, disclaimers, injection resistance |
 | Presentation | Killer 2-minute demo: Bangla request → validated build → swap → add to cart |
 
@@ -167,7 +167,7 @@ AI only **understands the request**; deterministic code **selects the parts and 
 | Downstream guarantees (compatibility, budget, stock) | 100% **by construction** — deterministic builder + RigCheck unit tests, not an LLM metric |
 | Latency p50 / p95, avg tokens | tracked |
 
-**Prompt iteration log**: every version, the change made, why, and its measured effect — recorded in `docs/ai-evaluation.md` and summarized in `PROMPTS.md`.
+**Prompt iteration log**: every version, the change made, why, and its measured effect — recorded in `docs/ai-evaluation.md` and summarized in `docs/PROMPTS.md`.
 
 ---
 
@@ -306,10 +306,10 @@ message_reads(message_id, user_id, read_at)
 | **WS1 — Design system & storefront** | shadcn setup, home, catalog, search/filter, product page, reviews UI, responsive polish | Member A |
 | **WS2 — Commerce UI** | Cart, checkout, payment flow UI, order history & tracking, account pages | Member B |
 | **WS3 — Backend core & security** | Schema/migrations, auth, catalog/cart/order/payment APIs, seller & admin APIs, validation, tests | Member C |
-| **WS4 — Build Advisor (scoped AI)** | Intent-extraction prompt + provider, deterministic builder + RigCheck engine (with C), swap logic, extraction-accuracy eval suite, `PROMPTS.md` | Member D (+ C on engine) |
+| **WS4 — Build Advisor (scoped AI)** | Intent-extraction prompt + provider, deterministic builder + RigCheck engine (with C), swap logic, extraction-accuracy eval suite, `docs/PROMPTS.md` | Member D (+ C on engine) |
 | **WS5 — Realtime chat, seller/admin dashboards UI, QA & DevOps** | Socket.IO gateway + chat UI, seller/admin dashboard UI, CI, deploy, E2E tests, docs | Member E (with 4 members: folded into B/D, QA shared) |
 
-**Working agreement:** GitHub repo with PR reviews, trunk-based branches, Conventional Commits, `PROMPTS.md` updated in every PR that uses AI assistance, all AI-generated code verified by tests.
+**Working agreement:** GitHub repo with PR reviews, trunk-based branches, Conventional Commits, `docs/PROMPTS.md` updated in every PR that uses AI assistance, all AI-generated code verified by tests.
 
 ---
 
@@ -317,12 +317,12 @@ message_reads(message_id, user_id, read_at)
 
 | Phase | Deliverable | Exit criteria |
 |---|---|---|
-| **0. Foundation** (days 1–2) | Monorepo, Supabase project linked + baseline migration, Express & Next skeletons, shadcn init, CI, env templates, `PROMPTS.md` started | Both apps run locally, health check green, CI passes |
+| **0. Foundation** (days 1–2) | Monorepo, Supabase project linked + baseline migration, Express & Next skeletons, shadcn init, CI, env templates, `docs/PROMPTS.md` started | Both apps run locally, health check green, CI passes |
 | **1. Identity & catalog** (week 1–2) | Auth (customer/seller/admin), categories + specs, seed data, catalog/search/filter, product page, reviews | Register/login + browse/filter/search works |
 | **2. Commerce core** (week 2–3) | Cart, checkout, test payment + webhook, orders, sub-orders & tracking, seller product management, admin approvals | Full buy-flow works end-to-end in test mode |
 | **3. Build Advisor** (week 3–4) | Intent extraction (LLM, scoped) + guided-form fallback, deterministic builder + RigCheck unit tests, swap, saved/shared builds, add-to-cart | 30 extraction scenarios measured (budget/use accuracy per prompt version); 100% of builds pass RigCheck & budget by construction; UI demo works |
 | **4. Messaging & dashboards** (week 4–5) | Socket.IO chat (buyer↔seller, support inbox), unread/typing, order status events, seller/admin dashboard polish | Two browsers chat in real time; support inbox works |
-| **5. Evaluation, hardening, release** (week 5–6) | Eval dataset runs, prompt v1→v3 iterations with results table, rate limiting, backup script, Lighthouse/perf audit, E2E, deploy, README + `PROMPTS.md` + demo video/slides | Deployed URL, green tests, documented metrics, final deliverables done |
+| **5. Evaluation, hardening, release** (week 5–6) | Eval dataset runs, prompt v1→v3 iterations with results table, rate limiting, backup script, Lighthouse/perf audit, E2E, deploy, README + `docs/PROMPTS.md` + demo video/slides | Deployed URL, green tests, documented metrics, final deliverables done |
 
 **MoSCoW scope guard** — *Must:* all 7 guideline requirements + Build Advisor headline (scoped AI extraction + deterministic builder). *Should:* reviews, seller onboarding, public build sharing, live order updates. *Could:* product comparison page, wishlist. *Won't (v1):* real money, courier API integration, multi-currency, Redis scaling, any additional AI features beyond intent extraction, heavy ML of any kind (post-course plan only — Section 15).
 
@@ -346,7 +346,7 @@ message_reads(message_id, user_id, read_at)
 
 - [ ] Public GitHub repo (monorepo) with clean history
 - [ ] `README.md` — description, **headline feature**, architecture diagram, setup (Supabase/CLI, env vars, seeds, run), screenshots, deployed links, test instructions, evaluation summary
-- [ ] `PROMPTS.md` — **Prompts Log**: every AI prompt used during development + product prompt versions + references to eval results
+- [ ] `docs/PROMPTS.md` — **Prompts Log**: every AI prompt used during development + product prompt versions + references to eval results
 - [ ] `docs/PROJECT_BLUEPRINT.md` (this file), `docs/ARCHITECTURE.md`, `docs/ai-evaluation.md`, `docs/DEMO_SCRIPT.md`
 - [ ] Deployed web (Vercel) + API (Render/Railway) + Supabase cloud
 - [ ] Presentation slides + demo video

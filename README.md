@@ -8,7 +8,7 @@ selection, pricing and compatibility are deterministic code.
 
 **Status:** Phase 0 scaffold. See `docs/PROJECT_BLUEPRINT.md` for the full plan,
 `research/SEED_CATALOG_V3.md` for the no-gap seed catalog (1,660 SKUs), and
-`PROMPTS.md` for the prompts log.
+`docs/PROMPTS.md` for the prompts log.
 
 ## Stack
 

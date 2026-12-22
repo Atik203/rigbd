@@ -5,6 +5,23 @@ Ged 1005 deliverable: every AI prompt used during development is logged here
 (the OpenAI intent-extraction prompt shipped in the app) are versioned in
 code under `apps/api/src/ai/prompts/` and summarized in the Product section.
 
+## How prompts are logged (expert-refine workflow)
+
+When the user gives a rough prompt, the agent must:
+
+1. **Refine it as an expert prompt engineer** — restate it with clear goal,
+   context, constraints, output format, and verification steps.
+2. **Execute the refined prompt** (not the rough wording literally).
+3. **Log both**: the user's original prompt (summarized) and the refined
+   expert prompt, plus action taken and verification, in the table below.
+   Never log secrets, personal data, or credentials.
+
+### Log (expert-refined format)
+
+| Date | User prompt (original, summarized) | Refined expert prompt | Action taken | Verification |
+|---|---|---|---|---|
+| 2026-12-22 | Move prompt.md to docs; fix my prompts as expert then put there; create AGENTS.md + other repo files; license must not name sites like StarTech | Move `PROMPTS.md` → `docs/PROMPTS.md`; adopt expert-refine-then-log workflow for every future user prompt; add cache-efficient `AGENTS.md` and modern repo files (CONTRIBUTING, LICENSE, CHANGELOG, SECURITY, CODE_OF_CONDUCT, PR/issue templates, editorconfig/gitattributes); LICENSE contains no third-party site names | Moved log to `docs/`; added this workflow + this row; created all listed files; updated README/blueprint path references | `git status` clean after commit; CI re-run green |
+
 ## Development prompts (AI-assisted building)
 
 | Date | Prompt / task summary | Purpose | Outcome / verification |
