@@ -32,12 +32,15 @@ When the user gives a rough prompt, the agent must:
 | 2026-12-22 | Pilot + full multi-site listing collection (requests/BS4 + browser DOM), dedupe | Research pool | 2,323 deduped products / 2,389 offers (`research/raw/full_pool.json`) |
 | 2026-12-22 | Detail-spec fetch + deterministic mapping + manufacturer web fills for RigCheck fields | Seed catalog quality | 1,660 no-gap published SKUs (`research/raw/seed_catalog_v3.json`); every fill cites its source |
 | 2026-12-22 | Phase 0 monorepo scaffold (Next.js/Express/shared, Supabase baseline, CI) | Foundation | This commit; verified by install/typecheck/build/health |
+| 2026-12-22 | Phase 1: auth, catalog APIs, seed import (1,660 SKUs), storefront pages | Identity + catalog | Live API/web smoke tests pass; CI green |
+| 2026-12-22 | Phase 2: cart/checkout/orders, Stripe PaymentIntents + webhook (mock fallback), seller order flow | Commerce core | Live E2E: checkout → mock pay → seller confirm+tracking → cancel/restock |
+| 2026-12-22 | Phase 3: scoped OpenAI intent extraction (mock default), deterministic RigCheck builder, swap/share/add-to-cart; 30-scenario eval | Headline feature | Eval 100% budget/use (mock); RigCheck unit tests 7/7; live E2E pass |
 
 ## Product prompts (shipped in the app)
 
 | Version | File | Purpose | Evaluation |
 |---|---|---|---|
-| v1 (planned, Phase 3) | `apps/api/src/ai/prompts/v1.ts` | OpenAI intent extraction: free-text build request → strict JSON {budget_bdt, primary_use, preferences, confidence, missing_fields}; EN/BN/Banglish, numeral normalization, few-shot examples | 30-scenario eval (`apps/api/evals/scenarios.json`): budget accuracy, use accuracy, preference F1, clarification correctness — see blueprint §4.6 |
+| v1 (shipped Phase 3) | `apps/api/src/ai/prompts/v1.ts` | OpenAI intent extraction: free-text build request → strict JSON {budget_bdt, primary_use, preferences, confidence, missing_fields}; EN/BN/Banglish, numeral normalization, few-shot examples | 30-scenario eval (`apps/api/evals/scenarios.json`): budget accuracy, use accuracy, preference F1, clarification correctness — see blueprint §4.6; mock provider results in docs/ai-evaluation.md (100% budget/use, 30 scenarios) |
 
 ## Rules for this log
 

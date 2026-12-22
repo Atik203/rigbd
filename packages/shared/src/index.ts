@@ -75,3 +75,20 @@ export const sellerApplySchema = z.object({
   description: z.string().trim().max(2000).optional(),
 });
 export type SellerApplyInput = z.infer<typeof sellerApplySchema>;
+
+export const intentSchema = z.object({
+  budgetBdt: z.number().int().positive().nullable().default(null),
+  primaryUse: z
+    .enum(["gaming", "editing", "coding", "office", "streaming", "3d", "general"])
+    .nullable()
+    .default(null),
+  target: z.string().trim().max(40).nullable().default(null),
+  brands: z.array(z.string().trim().max(60)).default([]),
+  avoidBrands: z.array(z.string().trim().max(60)).default([]),
+  formFactor: z.enum(["ATX", "mATX", "ITX"]).nullable().default(null),
+  color: z.string().trim().max(30).nullable().default(null),
+  notes: z.string().trim().max(500).nullable().default(null),
+  confidence: z.number().min(0).max(1).default(0.5),
+  missingFields: z.array(z.string()).default([]),
+});
+export type Intent = z.infer<typeof intentSchema>;

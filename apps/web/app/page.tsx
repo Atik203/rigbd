@@ -33,8 +33,8 @@ export default async function HomePage() {
           <Link href="/catalog" className={buttonVariants({ size: "lg" })}>
             Browse catalog
           </Link>
-          <Link href="/catalog?category=processor" className={buttonVariants({ size: "lg", variant: "outline" })}>
-            Shop components
+          <Link href="/build-advisor" className={buttonVariants({ size: "lg", variant: "outline" })}>
+            Try Build Advisor
           </Link>
         </div>
       </section>

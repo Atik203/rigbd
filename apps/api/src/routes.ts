@@ -5,6 +5,7 @@ import {
   productCreateSchema,
   registerSchema,
   reviewSchema,
+  intentSchema,
   sellerApplySchema,
   slugify,
   type ApiResult,
@@ -12,9 +13,17 @@ import {
 import type { Express, NextFunction, Request, Response } from "express";
 import { z } from "zod";
 
-import { type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
+import { AUTH_COOKIE, type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
 import { getDb } from "./db";
 import { confirmOrderPaid, createPaymentIntent, paymentMode } from "./payments";
+import { randomUUID } from "node:crypto";
+
+import jwt from "jsonwebtoken";
+
+import { getIntentProvider, PROMPT_VERSION } from "./ai/provider";
+import { buildPC } from "./builds/builder";
+import { totalOf, validateBuild, type PartProduct } from "./builds/rigcheck";
+import { getJwtSecret } from "./env";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbRow = Record<string, any>;
@@ -648,5 +657,282 @@ export function registerRoutes(app: Express): void {
       from orders o join users u on u.id = o.user_id
       order by o.created_at desc limit 100`;
     ok(res, { items: rows });
+  }));
+
+  // ------------------------------------------------------------ Build Advisor (Phase 3)
+  const COMPONENT_SLUGS = ["processor", "motherboard", "ram", "graphics-card", "storage", "psu", "case", "cooler"];
+
+  function productLike(row: DbRow): PartProduct {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      slug: row.slug as string | undefined,
+      brand: (row.brand as string | null) ?? null,
+      price: Number(row.price),
+      stock: Number(row.stock),
+      category: String(row.category_slug),
+      specs: (row.specs ?? {}) as Record<string, unknown>,
+      imageUrl: ((row.image_urls as string[] | undefined)?.[0] ?? null) as string | null,
+    };
+  }
+
+  async function loadBuild(id: string): Promise<DbRow | null> {
+    const [build] = (await sql`select * from builds where id = ${id}`) as unknown as DbRow[];
+    if (!build) return null;
+    const items = await sql`
+      select bi.*, p.name as product_name, p.slug as product_slug, p.brand, p.image_urls, p.specs, p.stock,
+             c.slug as category_slug, c.name as category_name
+      from build_items bi
+      join products p on p.id = bi.product_id
+      join categories c on c.id = p.category_id
+      where bi.build_id = ${id}`;
+    return { ...build, items };
+  }
+
+  function optionalUserId(req: Request): string | null {
+    try {
+      const raw = req.headers.cookie ?? "";
+      for (const part of raw.split(";")) {
+        const [k, ...v] = part.trim().split("=");
+        if (k === AUTH_COOKIE) {
+          const payload = jwt.verify(decodeURIComponent(v.join("=")), getJwtSecret()) as { sub?: string };
+          return payload.sub ?? null;
+        }
+      }
+      const auth = req.headers.authorization;
+      if (auth?.startsWith("Bearer ")) {
+        const payload = jwt.verify(auth.slice(7), getJwtSecret()) as { sub?: string };
+        return payload.sub ?? null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  app.post("/api/v1/builds/extract", requireAuth, wrap(async (req, res) => {
+    const input = parse(z.object({ text: z.string().trim().min(3).max(2000) }), req.body);
+    const provider = getIntentProvider();
+    const started = Date.now();
+    try {
+      const result = await provider.extractIntent(input.text);
+      await sql`
+        insert into ai_runs (stage, model, prompt_version, raw_output, schema_ok, latency_ms)
+        values ('intent_extraction', ${result.model}, ${PROMPT_VERSION}, ${sql.json(result.raw as never)}, true, ${result.latencyMs})`;
+      ok(res, {
+        intent: result.intent,
+        provider: result.provider,
+        model: result.model,
+        latencyMs: result.latencyMs,
+        promptVersion: PROMPT_VERSION,
+        fallback: false,
+      });
+    } catch (err) {
+      await sql`
+        insert into ai_runs (stage, model, prompt_version, raw_output, schema_ok, latency_ms)
+        values ('intent_extraction', ${provider.model}, ${PROMPT_VERSION}, ${sql.json({ error: String(err) } as never)}, false, ${Date.now() - started})`;
+      ok(res, {
+        intent: null,
+        provider: provider.name,
+        model: provider.model,
+        latencyMs: Date.now() - started,
+        promptVersion: PROMPT_VERSION,
+        fallback: true,
+        message: "AI extraction unavailable — please use the guided form.",
+      });
+    }
+  }));
+
+  const buildCreateSchema = z.object({
+    title: z.string().trim().max(160).optional(),
+    promptText: z.string().trim().max(2000).optional(),
+    model: z.string().trim().max(120).optional(),
+    promptVersion: z.string().trim().max(40).optional(),
+    intent: intentSchema,
+  });
+
+  app.post("/api/v1/builds", requireAuth, wrap(async (req, res) => {
+    const input = parse(buildCreateSchema, req.body);
+    if (!input.intent.budgetBdt) {
+      return fail(res, 400, "BUDGET_REQUIRED", "Set a budget first (or extract it from your request)");
+    }
+    const rows = (await sql`
+      select p.*, c.slug as category_slug
+      from products p join categories c on c.id = p.category_id
+      where p.is_active = true and p.approval_status = 'approved' and p.stock > 0
+        and c.slug in ${sql(COMPONENT_SLUGS)}`) as unknown as DbRow[];
+    const parts = rows.map(productLike);
+    const categoryIdByPart = new Map(rows.map((r) => [String(r.id), String(r.category_id)]));
+    let result;
+    try {
+      result = buildPC(parts, input.intent);
+    } catch (err) {
+      return fail(res, 422, "BUILD_FAILED", (err as Error).message);
+    }
+    const requireGpu = ["gaming", "editing", "streaming", "3d"].includes(input.intent.primaryUse ?? "general");
+    const check = validateBuild(result.items, { requireGpu, budgetBdt: result.warnings.length ? null : input.intent.budgetBdt });
+    if (!check.ok) return fail(res, 422, "BUILD_FAILED", `RigCheck failed: ${check.errors.join("; ")}`);
+
+    let slug = `${slugify(input.title || `pc-build-${input.intent.primaryUse ?? "general"}`) || "pc-build"}-${randomUUID().slice(0, 6)}`;
+    for (let i = 0; i < 5; i++) {
+      const [taken] = await sql`select id from builds where public_slug = ${slug}`;
+      if (!taken) break;
+      slug = `${slug}-${randomUUID().slice(0, 4)}`;
+    }
+    const rationale = Object.entries(result.reasons).map(([c, r]) => `${c}: ${r}`).join("\n");
+    const build = await sql.begin(async (tx) => {
+      const [created] = await tx`
+        insert into builds (user_id, public_slug, title, prompt_text, intent, rationale, warnings, total_price, model, prompt_version, is_public)
+        values (${req.user!.id}, ${slug}, ${input.title ?? null}, ${input.promptText ?? null},
+                ${tx.json(input.intent as never)}, ${rationale}, ${tx.json(result.warnings as never)},
+                ${result.total}, ${input.model ?? null}, ${input.promptVersion ?? PROMPT_VERSION}, false)
+        returning *`;
+      for (const [cat, part] of Object.entries(result.items)) {
+        if (!part) continue;
+        await tx`
+          insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
+          values (${created.id}, ${categoryIdByPart.get(part.id)!}, ${part.id}, ${part.price}, ${result.reasons[cat] ?? null})`;
+      }
+      await tx`
+        insert into ai_runs (build_id, stage, model, prompt_version, schema_ok)
+        values (${created.id}, 'build', ${input.model ?? null}, ${input.promptVersion ?? PROMPT_VERSION}, true)`;
+      return created;
+    });
+    ok(res, { build: await loadBuild(build.id) }, 201);
+  }));
+
+  app.get("/api/v1/me/builds", requireAuth, wrap(async (req, res) => {
+    const rows = await sql`select id from builds where user_id = ${req.user!.id} order by created_at desc limit 50`;
+    const builds = [];
+    for (const r of rows) builds.push(await loadBuild(r.id));
+    ok(res, { builds });
+  }));
+
+  app.get("/api/v1/builds/:slug", wrap(async (req, res) => {
+    const [build] = await sql`select * from builds where public_slug = ${req.params.slug}`;
+    if (!build) return fail(res, 404, "NOT_FOUND", "Build not found");
+    if (!build.is_public && optionalUserId(req) !== build.user_id) {
+      return fail(res, 404, "NOT_FOUND", "Build not found");
+    }
+    ok(res, { build: await loadBuild(build.id) });
+  }));
+
+  app.patch("/api/v1/builds/:id", requireAuth, wrap(async (req, res) => {
+    const input = parse(z.object({ title: z.string().trim().min(1).max(160).optional(), isPublic: z.boolean().optional() }), req.body);
+    const [cur] = await sql`select * from builds where id = ${req.params.id} and user_id = ${req.user!.id}`;
+    if (!cur) return fail(res, 404, "NOT_FOUND", "Build not found");
+    const [build] = await sql`
+      update builds set
+        title = ${input.title ?? cur.title},
+        is_public = ${input.isPublic ?? cur.is_public}
+      where id = ${cur.id} returning *`;
+    ok(res, { build: await loadBuild(build.id) });
+  }));
+
+  app.delete("/api/v1/builds/:id", requireAuth, wrap(async (req, res) => {
+    const rows = await sql`delete from builds where id = ${req.params.id} and user_id = ${req.user!.id} returning id`;
+    if (!rows.length) return fail(res, 404, "NOT_FOUND", "Build not found");
+    ok(res, { deleted: true });
+  }));
+
+  function buildParts(build: DbRow): Record<string, PartProduct> {
+    const parts: Record<string, PartProduct> = {};
+    for (const item of build.items as DbRow[]) {
+      parts[String(item.category_slug)] = {
+        id: String(item.product_id),
+        name: String(item.product_name),
+        slug: item.product_slug as string | undefined,
+        brand: (item.brand as string | null) ?? null,
+        price: Number(item.price_snapshot),
+        stock: Number(item.stock),
+        category: String(item.category_slug),
+        specs: (item.specs ?? {}) as Record<string, unknown>,
+        imageUrl: ((item.image_urls as string[] | undefined)?.[0] ?? null) as string | null,
+      };
+    }
+    return parts;
+  }
+
+  function gpuRequired(build: DbRow): boolean {
+    const intent = (build.intent ?? {}) as { primaryUse?: string | null };
+    return ["gaming", "editing", "streaming", "3d"].includes(intent.primaryUse ?? "general");
+  }
+
+  app.post("/api/v1/builds/:id/swap-options", requireAuth, wrap(async (req, res) => {
+    const input = parse(z.object({ category: z.string().min(1) }), req.body);
+    if (!COMPONENT_SLUGS.includes(input.category)) {
+      return fail(res, 400, "INVALID_CATEGORY", `Category must be one of ${COMPONENT_SLUGS.join(", ")}`);
+    }
+    const build = await loadBuild(req.params.id);
+    if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
+    const parts = buildParts(build);
+    const current = parts[input.category];
+    const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
+    const rows = (await sql`
+      select p.*, c.slug as category_slug
+      from products p join categories c on c.id = p.category_id
+      where p.is_active = true and p.approval_status = 'approved' and p.stock > 0 and c.slug = ${input.category}`) as unknown as DbRow[];
+    const options = [];
+    for (const row of rows) {
+      const cand = productLike(row);
+      if (current && cand.id === current.id) continue;
+      const trial = { ...parts, [input.category]: cand };
+      const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: intent.budgetBdt ?? null });
+      if (check.ok) {
+        options.push({
+          product: { id: cand.id, name: cand.name, slug: cand.slug, brand: cand.brand, price: cand.price, stock: cand.stock, imageUrl: cand.imageUrl },
+          priceDelta: current ? cand.price - current.price : cand.price,
+        });
+      }
+    }
+    options.sort((a, b) => Math.abs(a.priceDelta) - Math.abs(b.priceDelta));
+    ok(res, { options: options.slice(0, 10) });
+  }));
+
+  app.post("/api/v1/builds/:id/swap", requireAuth, wrap(async (req, res) => {
+    const input = parse(z.object({ category: z.string().min(1), productId: z.string().uuid() }), req.body);
+    const build = await loadBuild(req.params.id);
+    if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
+    const [row] = (await sql`
+      select p.*, c.slug as category_slug
+      from products p join categories c on c.id = p.category_id
+      where p.id = ${input.productId} and p.is_active = true and p.approval_status = 'approved' and p.stock > 0`) as unknown as DbRow[];
+    if (!row || row.category_slug !== input.category) {
+      return fail(res, 400, "INVALID_PART", "Product is not an available part for that category");
+    }
+    const cand = productLike(row);
+    const parts = buildParts(build);
+    const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
+    const trial = { ...parts, [input.category]: cand };
+    const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: intent.budgetBdt ?? null });
+    if (!check.ok) return fail(res, 400, "RIGCHECK_FAILED", check.errors.join("; "));
+    await sql.begin(async (tx) => {
+      await tx`delete from build_items where build_id = ${build.id} and category_id = ${row.category_id}`;
+      await tx`
+        insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
+        values (${build.id}, ${row.category_id}, ${cand.id}, ${cand.price}, 'Swapped by user')`;
+      await tx`update builds set total_price = ${totalOf(trial)} where id = ${build.id}`;
+    });
+    ok(res, { build: await loadBuild(build.id) });
+  }));
+
+  app.post("/api/v1/builds/:id/add-to-cart", requireAuth, wrap(async (req, res) => {
+    const build = await loadBuild(req.params.id);
+    if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
+    const items = build.items as DbRow[];
+    await sql.begin(async (tx) => {
+      for (const item of items) {
+        const [existing] = await tx`select quantity from cart_items where user_id = ${req.user!.id} and product_id = ${item.product_id}`;
+        const nextQty = (existing?.quantity ?? 0) + 1;
+        if (nextQty > Number(item.stock)) {
+          throw httpError(409, "INSUFFICIENT_STOCK", `Only ${item.stock} in stock for ${item.product_name}`);
+        }
+        await tx`
+          insert into cart_items (user_id, product_id, quantity)
+          values (${req.user!.id}, ${item.product_id}, ${nextQty})
+          on conflict (user_id, product_id) do update set quantity = excluded.quantity, updated_at = now()`;
+      }
+    });
+    ok(res, { cart: await cartFor(req.user!.id) });
   }));
 }

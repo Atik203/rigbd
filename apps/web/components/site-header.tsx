@@ -54,9 +54,9 @@ export function SiteHeader() {
           <Link href="/orders" className="px-2 py-1 hover:underline">
             Orders
           </Link>
-          <span className="px-2 py-1 text-muted-foreground" title="Coming in Phase 3">
+          <Link href="/build-advisor" className="px-2 py-1 hover:underline">
             Build Advisor
-          </span>
+          </Link>
           {user ? (
             <>
               <span className="hidden px-2 text-muted-foreground sm:inline">{user.name}</span>

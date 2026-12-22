@@ -15,12 +15,15 @@ compatibility engine selects verified parts → cart/checkout. Full plan:
 
 ## Current state (2026-12-22)
 
-- **Phase 0 done + pushed** (private repo `Atik203/rigbd`): monorepo, Supabase
-  baseline migration applied, CI green (typecheck+build, ~46s).
-- **Next: Phase 1** — categories/seed import, auth, catalog/search/filter UI.
+- **Phases 0–3 done + pushed** (private repo `Atik203/rigbd`, CI green):
+  monorepo + Supabase baseline, identity/catalog (1,660 seeded SKUs), commerce
+  (cart/checkout/Stripe+mock payments/orders), Build Advisor (mock/OpenAI intent
+  extraction + deterministic RigCheck builder, eval 100% budget/use on mock).
+- **Next: Phase 4** — Socket.IO messaging + seller/admin dashboard polish.
 - Seed catalog v3: **1,660 SKUs, zero missing required specs**
   (`research/raw/seed_catalog_v3.json`; summary `research/SEED_CATALOG_V3.md`).
   Research pool (2,323 products) stays in `research/raw/full_pool.json` (gitignored).
+- Demo accounts: customer/admin/seller1–4 `@rigbd.demo` (passwords on the login page).
 
 ## Repo map
 

@@ -165,6 +165,46 @@ export interface SellerOrderView extends SubOrderView {
   order_total: string;
 }
 
+export interface BuildItemView {
+  id: string;
+  category_slug: string;
+  category_name: string;
+  product_id: string;
+  product_name: string;
+  product_slug: string;
+  brand: string | null;
+  image_urls: string[];
+  price_snapshot: string;
+  reason: string | null;
+}
+
+export interface BuildView {
+  id: string;
+  public_slug: string | null;
+  title: string | null;
+  prompt_text: string | null;
+  intent: Record<string, unknown> | null;
+  rationale: string | null;
+  warnings: string[];
+  total_price: string;
+  is_public: boolean;
+  created_at: string;
+  items: BuildItemView[];
+}
+
+export interface SwapOption {
+  product: {
+    id: string;
+    name: string;
+    slug?: string;
+    brand: string | null;
+    price: number;
+    stock: number;
+    imageUrl: string | null;
+  };
+  priceDelta: number;
+}
+
 export function statusBadgeClass(status: string): string {
   const base = "inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ";
   if (status === "delivered" || status === "paid") return base + "border-emerald-300 bg-emerald-50 text-emerald-700";
