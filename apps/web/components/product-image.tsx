@@ -3,21 +3,23 @@
 import Image from "next/image";
 import { useState } from "react";
 
+import { ChipMark } from "@/components/chip-mark";
+
 interface ProductImageProps {
   src?: string | null;
   alt: string;
   sizes?: string;
   priority?: boolean;
   className?: string;
-  label?: string;
-  /** Small thumbnails: show only the mark, no text label. */
+  /** Compact fallback (thumbnails): mark only, no label. */
   compact?: boolean;
+  /** Notified when an image fails so parents can disable zoom etc. */
+  onError?: () => void;
 }
 
 /**
- * next/image wrapper with a graceful fallback when the external demo image is
- * unavailable (hotlink-protected, 404). Falls back to a branded plate instead
- * of a broken-image icon; resets automatically if the src changes.
+ * next/image wrapper for product photos with a deliberate silkscreen fallback
+ * when a hotlinked reference image is unavailable (403/404). Resets if src changes.
  */
 export function ProductImage({
   src,
@@ -25,8 +27,8 @@ export function ProductImage({
   sizes = "100vw",
   priority = false,
   className = "object-contain",
-  label = "No image",
   compact = false,
+  onError,
 }: ProductImageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = !src || failedSrc === src;
@@ -34,17 +36,17 @@ export function ProductImage({
   if (failed) {
     return (
       <div
-        className="flex h-full w-full flex-col items-center justify-center gap-1 bg-muted text-muted-foreground"
+        className={
+          compact
+            ? "flex h-full w-full items-center justify-center bg-[#e9efe9]"
+            : "flex h-full w-full flex-col items-center justify-center gap-2 bg-[#e9efe9] px-4 text-center"
+        }
         role="img"
-        aria-label={`${alt} — ${label}`}
+        aria-label={`${alt} — photo unavailable`}
       >
-        <span aria-hidden="true" className={compact ? "font-display text-base leading-none opacity-40" : "font-display text-2xl leading-none opacity-35"}>
-          RB
-        </span>
+        <ChipMark className={compact ? "h-5 w-5 opacity-50" : "h-9 w-9 opacity-55"} />
         {compact ? null : (
-          <span aria-hidden="true" className="px-1 text-center text-[10px] leading-tight text-muted-foreground">
-            {label}
-          </span>
+          <span className="line-clamp-2 max-w-[85%] text-[11px] font-medium leading-snug text-[#3f564b]">{alt}</span>
         )}
       </div>
     );
@@ -54,14 +56,15 @@ export function ProductImage({
     <Image
       src={src}
       alt={alt}
-      width={400}
-      height={300}
+      width={640}
+      height={480}
       sizes={sizes}
       priority={priority}
-      // Explicit width/height attributes (avoids CLS audit flags); the wrapper
-      // provides the real box via aspect ratio / fixed thumbnail sizes.
       className={`absolute inset-0 h-full w-full ${className}`}
-      onError={() => setFailedSrc(src)}
+      onError={() => {
+        setFailedSrc(src);
+        onError?.();
+      }}
     />
   );
 }

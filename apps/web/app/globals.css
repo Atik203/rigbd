@@ -2,73 +2,151 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* RigBd theme tokens — "solder mask & silkscreen".
-   Light = bare board with silkscreen ink and copper pads.
-   Dark  = solder-mask green board with gold pads. */
+/* RigBd design system v2 — "solder mask & silkscreen".
+   Light  = cool gallery silkscreen paper, ink, copper actions.
+   Dark   = deep solder-mask green board with gold copper.
+   Board bands (hero, campaign, Build Advisor) stay deep green in both themes. */
 :root {
   color-scheme: light;
-  --background: #f1f4ed;
-  --foreground: #0e231b;
-  --card: #fafbf7;
-  --card-foreground: #0e231b;
-  --popover: #fafbf7;
-  --popover-foreground: #0e231b;
+  --background: #f2f4f1;
+  --foreground: #0b1f18;
+  --surface-1: #ffffff;
+  --surface-2: #e9efe9;
+  --surface-3: #dce7df;
+  --card: #ffffff;
+  --card-foreground: #0b1f18;
+  --popover: #ffffff;
+  --popover-foreground: #0b1f18;
   --primary: #a65a0b;
-  --primary-foreground: #fff7e8;
-  --secondary: #e4ebe0;
-  --secondary-foreground: #0e231b;
-  --muted: #e6ece2;
-  --muted-foreground: #51675c;
-  --accent: #e4ebe0;
-  --accent-foreground: #0e231b;
-  --destructive: #b42318;
-  --destructive-foreground: #fff7f5;
-  --success: #1a7849;
+  --primary-hover: #8a4708;
+  --primary-foreground: #fff8ee;
+  --primary-ink: #8a4708;
+  --primary-soft: #f5e6d2;
+  --secondary: #e9efe9;
+  --secondary-foreground: #0b1f18;
+  --muted: #e9efe9;
+  --muted-foreground: #4c6358;
+  --accent: #dce7df;
+  --accent-foreground: #0b1f18;
+  --destructive: #a82016;
+  --destructive-foreground: #fff8f6;
+  --destructive-soft: #f9e5e2;
+  --success: #13784a;
+  --success-foreground: #ffffff;
+  --success-soft: #e2f2e8;
   --warning: #8a5a00;
-  --border: #c7d3c3;
-  --input: #b6c6b2;
+  --warning-soft: #f8eed4;
+  --info: #235f94;
+  --info-soft: #e5eff8;
+  --sale: #b52214;
+  --sale-foreground: #fff8f6;
+  --sale-soft: #fbe7e2;
+  --border: #d2dcd4;
+  --border-strong: #a7b9ae;
+  --input: #9fb3a7;
   --ring: #a65a0b;
-  --board: #0f4a35;
-  --trace: #2c6b52;
-  --radius: 0.45rem;
+  --board: #0c3b2c;
+  --board-2: #0f4a35;
+  --board-fg: #f3f6ef;
+  --board-muted: #b4c9bc;
+  --board-line: #235945;
+  --copper: #eeb24c;
+  --trace: #2f6e57;
+  --chrome-deep: #092a1f;
+  --chrome: #0f4a35;
+  --chrome-fg: #eef4ea;
+  --chrome-muted: #b7cbbf;
+  --chrome-accent: #f0b75a;
+  --chrome-line: rgb(238 244 234 / 0.14);
+  --media-stage: #ffffff;
+  --pattern-line: rgb(11 31 24 / 0.07);
+  --scene-mask: #0c3b2c;
+  --scene-mask-2: #0f4a35;
+  --scene-copper: #eeb24c;
+  --scene-silicon: #1b2521;
+  --scene-metal: #b8c4bd;
+  --radius: 0.625rem;
+  --radius-chip: 0.25rem;
+  --radius-control: 0.375rem;
+  --radius-card: 0.625rem;
+  --radius-panel: 0.875rem;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0a2219;
-  --foreground: #e7efe3;
-  --card: #0f2e23;
-  --card-foreground: #e7efe3;
-  --popover: #0f2e23;
-  --popover-foreground: #e7efe3;
+  --background: #071a13;
+  --foreground: #edf3ed;
+  --surface-1: #0c251c;
+  --surface-2: #102f24;
+  --surface-3: #17402f;
+  --card: #0c251c;
+  --card-foreground: #edf3ed;
+  --popover: #0c251c;
+  --popover-foreground: #edf3ed;
   --primary: #eeb24c;
-  --primary-foreground: #1e1403;
-  --secondary: #183b2d;
-  --secondary-foreground: #e7efe3;
-  --muted: #14362a;
-  --muted-foreground: #9ab2a4;
-  --accent: #183b2d;
-  --accent-foreground: #e7efe3;
+  --primary-hover: #f7c76b;
+  --primary-foreground: #1b1202;
+  --primary-ink: #f3be63;
+  --primary-soft: #3a2b12;
+  --secondary: #102f24;
+  --secondary-foreground: #edf3ed;
+  --muted: #102f24;
+  --muted-foreground: #a1b8aa;
+  --accent: #17402f;
+  --accent-foreground: #edf3ed;
   --destructive: #ff8b80;
-  --destructive-foreground: #2a0a06;
-  --success: #69dfa0;
-  --warning: #f2c25d;
-  --border: #1d4837;
-  --input: #2a5a46;
+  --destructive-foreground: #2b0804;
+  --destructive-soft: #3a1613;
+  --success: #5fd699;
+  --success-foreground: #042014;
+  --success-soft: #0e3327;
+  --warning: #f1bf55;
+  --warning-soft: #33280f;
+  --info: #85bdf0;
+  --info-soft: #102b3d;
+  --sale: #ff806c;
+  --sale-foreground: #2b0804;
+  --sale-soft: #3a1612;
+  --border: #1b4333;
+  --border-strong: #2c5b47;
+  --input: #346650;
   --ring: #eeb24c;
-  --board: #0f3025;
-  --trace: #3e8a6c;
+  --board: #123f30;
+  --board-2: #0c3b2c;
+  --board-fg: #edf3ed;
+  --board-muted: #a7c2b2;
+  --board-line: #2a5a46;
+  --copper: #f0b858;
+  --trace: #3f8a6b;
+  --chrome-deep: #04130d;
+  --chrome: #071d15;
+  --chrome-fg: #e7efe3;
+  --chrome-muted: #9ab2a4;
+  --chrome-accent: #eeb24c;
+  --chrome-line: rgb(231 239 227 / 0.12);
+  --media-stage: #f5f7f4;
+  --pattern-line: rgb(237 243 237 / 0.06);
+  --scene-mask: #123f30;
+  --scene-mask-2: #17503c;
+  --scene-copper: #f2bd60;
+  --scene-silicon: #232e29;
+  --scene-metal: #cbd5cf;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-ink: var(--primary-ink);
+  --color-primary-soft: var(--primary-soft);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -77,19 +155,45 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-sale: var(--sale);
+  --color-sale-foreground: var(--sale-foreground);
+  --color-sale-soft: var(--sale-soft);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-board: var(--board);
+  --color-board-2: var(--board-2);
+  --color-board-fg: var(--board-fg);
+  --color-board-muted: var(--board-muted);
+  --color-board-line: var(--board-line);
+  --color-copper: var(--copper);
   --color-trace: var(--trace);
-  --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 1px);
-  --radius-sm: calc(var(--radius) - 2px);
+  --color-chrome-deep: var(--chrome-deep);
+  --color-chrome: var(--chrome);
+  --color-chrome-fg: var(--chrome-fg);
+  --color-chrome-muted: var(--chrome-muted);
+  --color-chrome-accent: var(--chrome-accent);
+  --color-chrome-line: var(--chrome-line);
+  --color-media-stage: var(--media-stage);
+  --radius-chip: var(--radius-chip);
+  --radius-control: var(--radius-control);
+  --radius-card: var(--radius-card);
+  --radius-panel: var(--radius-panel);
+  --radius-lg: var(--radius-card);
+  --radius-md: var(--radius-control);
+  --radius-sm: var(--radius-chip);
   --font-sans: var(--font-hind), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-saira), "Arial Narrow", sans-serif;
-  --font-mono: var(--font-rajdhani), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-rajdhani), var(--font-hind), ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -110,13 +214,26 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  .on-chrome :focus-visible,
+  .on-chrome:focus-visible {
+    outline-color: var(--chrome-accent);
+    outline-offset: 2px;
+  }
   select {
-    background-color: var(--card);
+    background-color: var(--surface-1);
     color: var(--foreground);
   }
   input::placeholder,
   textarea::placeholder {
     color: var(--muted-foreground);
+  }
+  [lang="bn"] {
+    line-height: 1.8;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 }
 
@@ -133,8 +250,62 @@
   font-weight: 700;
   letter-spacing: 0.005em;
 }
+.font-display:lang(bn),
+[lang="bn"] .font-display {
+  font-family: var(--font-hind), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
 
-/* Small technical labels & numerals (Rajdhani, sentence case, unspaced caps) */
+/* Page container: one gutter for header, pages and footer. */
+.container-page {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
+
+/* Price & data numerals: Rajdhani with Hind fallback so ৳ renders. */
+.price {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+}
+.price .taka,
+.taka {
+  font-family: var(--font-hind), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-variant-numeric: normal;
+}
+
+/* Product plate: white surface + hairline + inner top highlight. */
+.plate {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.55);
+}
+.dark .plate {
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.05);
+}
+
+/* Blueprint grid for hero / spec stages. */
+.bg-blueprint {
+  background-image:
+    linear-gradient(to right, var(--pattern-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--pattern-line) 1px, transparent 1px),
+    linear-gradient(to right, var(--pattern-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--pattern-line) 1px, transparent 1px);
+  background-size:
+    96px 96px,
+    96px 96px,
+    24px 24px,
+    24px 24px;
+}
+
+/* Small technical labels & numerals (Rajdhani, sentence case) */
 .tag {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
@@ -149,9 +320,9 @@
 
 .field {
   width: 100%;
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   border: 1px solid var(--input);
-  background-color: var(--card);
+  background-color: var(--surface-1);
   color: var(--foreground);
   padding: 0.5rem 0.75rem;
   font-size: 0.875rem;
@@ -159,13 +330,13 @@
   transition: border-color 120ms ease;
 }
 .field:hover {
-  border-color: var(--muted-foreground);
+  border-color: var(--border-strong);
 }
 .field:focus-visible {
   border-color: var(--ring);
 }
 
-/* Section rule: a hairline "trace" with a pad ring at one end */
+/* Section rule: a hairline "trace" with a pad ring at one end (use sparingly). */
 .trace-rule {
   position: relative;
   height: 1px;
@@ -184,6 +355,35 @@
   transform: translateY(-50%);
 }
 
+/* Sticky header height (tracks the condensed header state). */
+:root {
+  --site-header-h: 116px;
+}
+html[data-header-condensed="true"] {
+  --site-header-h: 100px;
+}
+@media (max-width: 1023px) {
+  :root {
+    --site-header-h: 114px;
+  }
+  html[data-header-condensed="true"] {
+    --site-header-h: 56px;
+  }
+}
+
+/* Screen-reader only helper for custom widgets */
+.sr-only-focusable:not(:focus):not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
 /* Tiny entrance for the hero only (single orchestrated moment) */
 @keyframes board-in {
   from {
@@ -200,11 +400,33 @@
   animation-delay: calc(var(--d, 0) * 90ms);
 }
 
+@keyframes marquee-x {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .board-in {
     animation: none;
   }
   html {
     scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }

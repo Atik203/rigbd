@@ -1,149 +1,363 @@
+import Image from "next/image";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronDown, CreditCard, ShieldCheck, Store, Truck } from "lucide-react";
 
+import { ScrollRail } from "@/components/ui/scroll-rail";
 import { BoardTraces } from "@/components/board-traces";
+import { HeroBoardStage } from "@/components/home/hero-board-stage";
+import { HomeHero } from "@/components/home/home-hero";
+import { ProductTabs, type ProductTab } from "@/components/home/product-tabs";
+import { ProductImage } from "@/components/product-image";
 import { ProductCard } from "@/components/product-card";
-import { buttonVariants } from "@/components/ui/button";
-import { apiServer, type Category, type ProductsResult } from "@/lib/api";
+import { Price } from "@/components/ui/price";
+import { SectionHeader, SectionLink } from "@/components/ui/section-header";
+import {
+  apiServer,
+  type Banner,
+  type BrandCount,
+  type Category,
+  type HomeMerchandising,
+  type ProductListItem,
+  type ProductsResult,
+} from "@/lib/api";
+import { categoryMeta } from "@/lib/catalog";
+import { cn } from "@/lib/utils";
 
-const BOM = [
-  { ref: "U1", part: "Intel Core i7-14700", note: "20 cores, LGA1700", price: "৳37,500" },
-  { ref: "J1", part: "ASUS PRO B760M-C-CSM", note: "mATX, DDR5", price: "৳16,900" },
-  { ref: "U2", part: "MSI GeForce RTX 3060 Ventus 2X", note: "12GB GDDR6", price: "৳57,499" },
-  { ref: "U3", part: "Redragon RR-760W-PRO", note: "16GB DDR5 6000", price: "৳8,300" },
-  { ref: "U4", part: "ADATA Legend 710", note: "1TB NVMe", price: "৳10,000" },
-  { ref: "PS1", part: "1STPLAYER NGDP 750W", note: "80+ Gold, modular", price: "৳10,297" },
-  { ref: "HS1", part: "Arctic Freezer 36 ARGB", note: "air cooler", price: "৳4,050" },
-  { ref: "X1", part: "Gamdias Talos E2 Elite", note: "ATX mid tower", price: "৳4,899" },
+const VALUE_ITEMS = [
+  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · ৳60 per seller below" },
+  { icon: ShieldCheck, title: "RigCheck-verified builds", note: "Socket, power and clearance proven" },
+  { icon: CreditCard, title: "Card payments via Stripe", note: "Secure checkout" },
+  { icon: Store, title: "One cart, multiple shops", note: "Approved sellers, one order" },
 ];
 
 const STEPS = [
   {
     title: "Describe it",
-    body: "Type what you need in English or Bangla. The model extracts budget, use case and preferences into a form you can edit.",
+    body: "Say what you need in Bangla or English — budget, use case and preferences.",
   },
   {
-    title: "Confirm it",
-    body: "Correct anything the AI got wrong. Nothing is guessed — missing fields are flagged for you to fill.",
+    title: "Confirm the brief",
+    body: "Edit anything the AI got wrong before a single part is chosen.",
   },
   {
     title: "RigCheck proves it",
-    body: "A deterministic builder picks in-stock parts and proves socket, power, clearance and budget before you add the build to your cart.",
+    body: "Socket, memory type, PSU headroom, clearance, stock and budget are checked before checkout.",
   },
 ];
 
+const FAQS = [
+  {
+    q: "How much does delivery cost?",
+    a: "Delivery is free on orders over ৳50,000. Below that, delivery is ৳60 per seller in your cart. We deliver across Bangladesh.",
+  },
+  {
+    q: "How do offers work?",
+    a: "Live offers are price cuts with a fixed end date. The sale price applies at checkout; once an offer ends, the regular price is shown again.",
+  },
+  {
+    q: "What does RigCheck verify?",
+    a: "RigCheck checks CPU socket and chipset compatibility, memory type, cooler and case clearance, PSU headroom, stock and your budget before a build can be added to your cart.",
+  },
+  {
+    q: "How can I pay?",
+    a: "Card payments are processed securely by Stripe. Orders are confirmed once payment succeeds.",
+  },
+];
+
+const BLOCKED_BRANDS = new Set([
+  "pc",
+  "laptop",
+  "gaming",
+  "usb",
+  "wireless",
+  "wired",
+  "black",
+  "white",
+  "generic",
+  "rgb",
+]);
+
+function settled<T>(result: PromiseSettledResult<T>, fallback: T): T {
+  return result.status === "fulfilled" ? result.value : fallback;
+}
+
+const PROMO_THEME: Record<Banner["theme"], string> = {
+  board: "border-board-line bg-board text-board-fg",
+  ink: "border-[#1f4638] bg-[#071b14] text-board-fg",
+  copper: "border-transparent bg-primary text-primary-foreground",
+  silkscreen: "border-border bg-surface-1 text-foreground",
+};
+
 export default async function HomePage() {
-  let categories: Category[] = [];
-  let featured: ProductsResult["items"] = [];
-  try {
-    const [cats, prods] = await Promise.all([
-      apiServer<{ categories: Category[] }>("/api/v1/categories"),
-      apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=8&sort=rating"),
-    ]);
-    categories = cats.categories;
-    featured = prods.items;
-  } catch {
-    // API offline — render the static shell.
-  }
+  const [merchRes, catsRes, brandsRes, topRes, newRes, budgetRes, gpuRes, laptopRes] = await Promise.allSettled([
+    apiServer<HomeMerchandising>("/api/v1/merchandising/home"),
+    apiServer<{ categories: Category[] }>("/api/v1/categories"),
+    apiServer<{ brands: BrandCount[] }>("/api/v1/brands"),
+    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=10&sort=rating"),
+    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=10&sort=newest"),
+    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=10&maxPrice=15000&sort=rating"),
+    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=3&category=graphics-card&sort=rating"),
+    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=3&category=laptop&sort=rating"),
+  ]);
+
+  const merch = settled(merchRes, { banners: [], deals: [], counts: { products: 0, categories: 0 } });
+  const categories = settled(catsRes, { categories: [] }).categories ?? [];
+  const rawBrands = settled(brandsRes, { brands: [] }).brands ?? [];
+  const top = settled(topRes, { items: [], total: 0, page: 1, pageSize: 10 });
+  const fresh = settled(newRes, { items: [], total: 0, page: 1, pageSize: 10 });
+  const budget = settled(budgetRes, { items: [], total: 0, page: 1, pageSize: 10 });
+  const gpus = settled(gpuRes, { items: [], total: 0, page: 1, pageSize: 3 }).items;
+  const laptops = settled(laptopRes, { items: [], total: 0, page: 1, pageSize: 3 }).items;
+
+  const heroBanners = (merch.banners ?? []).filter((b) => b.placement === "home_hero");
+  const promos = (merch.banners ?? []).filter((b) => b.placement === "home_promo").slice(0, 2);
+  const deals = merch.deals ?? [];
+  const counts = {
+    products: merch.counts?.products || top.total || 0,
+    categories: merch.counts?.categories || categories.length || 0,
+  };
+  const brands = rawBrands
+    .filter((b) => b.brand && !BLOCKED_BRANDS.has(b.brand.toLowerCase()))
+    .slice(0, 16);
+
+  const tabs: ProductTab[] = [
+    { id: "top-rated", label: "Top rated", products: top.items ?? [] },
+    { id: "new-arrivals", label: "New arrivals", products: fresh.items ?? [] },
+    { id: "budget", label: "Under ৳15,000", products: budget.items ?? [] },
+  ];
 
   return (
     <main>
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-border">
-        <BoardTraces className="pointer-events-none absolute -right-20 top-1/2 hidden h-[135%] w-[62%] -translate-y-1/2 text-trace lg:block" />
-        <div className="relative mx-auto grid w-full max-w-6xl gap-12 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:items-center lg:pb-20 lg:pt-20">
-          <div className="board-in">
-            <h1 className="font-display text-[2.75rem] leading-[1.03] tracking-tight sm:text-6xl">
-              A custom PC that fits, proven before you buy.
-            </h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Components, laptops, monitors and gear from independent shops in Bangladesh.
-              Describe your budget and how you will use the machine — RigCheck checks every
-              socket, watt and millimetre before a part reaches your cart.
-            </p>
-            <p lang="bn" className="mt-3 text-base text-foreground">
-              বাংলায় লিখুন, বাজেট দিন — বাকিটা আমরা মিলিয়ে দেব।
-            </p>
-            <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link href="/build-advisor" className={buttonVariants({ size: "lg" })}>
-                Open Build Advisor
-              </Link>
-              <Link href="/catalog" className={buttonVariants({ size: "lg", variant: "outline" })}>
-                Browse all parts
-              </Link>
-            </div>
-            <p className="mt-6 text-sm text-muted-foreground">
-              1,655 parts in the catalog · 20 departments · 12 RigCheck checks per build
-            </p>
-          </div>
+      <HomeHero banners={heroBanners} counts={counts} visual={<HeroBoardStage />} />
 
-          {/* Bill of materials — a real sample build from the verified run */}
-          <div className="board-in relative" style={{ ["--d" as string]: 1 }}>
-            <div className="rounded-[var(--radius)] border border-border bg-card">
-              <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-                <div>
-                  <h2 className="font-display text-xl leading-none">Sample build — gaming, 1440p</h2>
-                  <p className="mt-1 text-xs text-muted-foreground">Assembled and verified against the live catalog</p>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-success/50 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success">
-                  <ShieldCheck aria-hidden="true" className="size-3.5" /> RigCheck passed
-                </span>
-              </div>
-              <table className="w-full text-sm">
-                <caption className="sr-only">Bill of materials for a sample ৳150,000 gaming build</caption>
-                <thead className="sr-only">
-                  <tr>
-                    <th scope="col">Ref</th>
-                    <th scope="col">Part</th>
-                    <th scope="col">Price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {BOM.map((row) => (
-                    <tr key={row.ref} className="border-b border-border/70 last:border-0">
-                      <td className="w-12 py-2 pl-5 pr-1 align-top">
-                        <span className="tag text-primary">{row.ref}</span>
-                      </td>
-                      <td className="py-2 pr-3">
-                        <span className="font-medium leading-snug">{row.part}</span>
-                        <span className="block text-xs text-muted-foreground">{row.note}</span>
-                      </td>
-                      <td className="tabular whitespace-nowrap py-2 pr-5 text-right font-mono font-semibold">{row.price}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="flex items-baseline justify-between gap-3 border-t border-border px-5 py-3.5">
-                <span className="text-sm text-muted-foreground">Total against a ৳1,50,000 budget</span>
-                <span className="tabular font-mono text-xl font-bold">৳1,49,445</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Value strip — overlaps the hero band bottom edge */}
+      <div className="container-page relative z-10 -mt-10 sm:-mt-12">
+        <ul className="grid gap-px overflow-hidden rounded-[var(--radius-panel)] border border-border bg-border shadow-[0_22px_50px_-34px_rgb(3_15_11/0.55)] sm:grid-cols-2 lg:grid-cols-4">
+          {VALUE_ITEMS.map((item) => (
+            <li key={item.title} className="flex items-start gap-3 bg-surface-1 px-4 py-4 sm:px-5">
+              <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-control)] bg-primary-soft text-primary-ink">
+                <item.icon className="size-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">{item.title}</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{item.note}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {/* Departments */}
       {categories.length > 0 ? (
-        <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
-          <div className="flex items-end justify-between gap-4">
-            <h2 className="font-display text-3xl tracking-tight sm:text-4xl">Shop by department</h2>
-            <Link href="/catalog" className="hidden shrink-0 text-sm underline underline-offset-4 hover:text-primary sm:inline">
-              See all products
+        <section className="container-page py-12 sm:py-16" aria-labelledby="departments-title">
+          <SectionHeader
+            id="departments-title"
+            title="Shop by department"
+            description="Twenty departments, from the first CPU to the final cable."
+            action={
+              <SectionLink href="/catalog">
+                All products <ArrowRight className="size-4" aria-hidden="true" />
+              </SectionLink>
+            }
+          />
+          <ul className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {categories.map((c) => {
+              const meta = categoryMeta(c.slug, c.name);
+              const Icon = meta.icon;
+              return (
+                <li key={c.id}>
+                  <Link
+                    href={`/catalog?category=${c.slug}`}
+                    prefetch={false}
+                    className="group flex h-full items-center gap-3 rounded-[var(--radius-card)] border border-border bg-surface-1 p-3 transition-colors hover:border-primary"
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-control)] bg-primary-soft text-primary-ink transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                      <Icon className="size-5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold leading-snug text-foreground group-hover:text-primary-ink">
+                        {meta.label}
+                      </span>
+                      <span className="mt-0.5 hidden truncate text-xs text-muted-foreground sm:block">{meta.blurb}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* Current offers */}
+      {deals.length > 0 ? (
+        <section className="border-y border-border bg-surface-2/60 py-12 sm:py-16" aria-labelledby="offers-title">
+          <div className="container-page">
+            <SectionHeader
+              id="offers-title"
+              title="Current offers"
+              description="Live price cuts with a fixed end date — the saving is shown on every card."
+              action={
+                <SectionLink href="/catalog?deal=1&sort=discount">
+                  See all offers <ArrowRight className="size-4" aria-hidden="true" />
+                </SectionLink>
+              }
+            />
+            <ScrollRail label="Current offers" className="mt-5" itemClassName="w-[78vw] max-w-[292px] sm:w-[292px]">
+              {deals.map((p) => (
+                <ProductCard key={p.id} product={p} className="h-full" />
+              ))}
+            </ScrollRail>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Build Advisor band */}
+      <section className="on-chrome relative overflow-hidden bg-[#071b14] text-board-fg" aria-labelledby="advisor-title">
+        <BoardTraces className="pointer-events-none absolute inset-y-0 right-0 h-full w-[55%] text-copper opacity-30" />
+        <div className="container-page relative grid gap-10 py-14 sm:py-16 lg:grid-cols-[1fr_1fr] lg:items-center lg:py-20">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-chip)] bg-chrome-accent px-2.5 py-1 text-xs font-bold text-[#1b1202]">
+              <ShieldCheck className="size-3.5" aria-hidden="true" />
+              Build Advisor
+            </span>
+            <h2 id="advisor-title" className="mt-4 max-w-xl font-display text-4xl leading-[0.98] tracking-tight sm:text-5xl">
+              Stop guessing. Build it right the first time.
+            </h2>
+            <p className="mt-4 max-w-xl text-[0.95rem] leading-relaxed text-board-muted">
+              Tell the Build Advisor what the PC is for. The model turns your words into a budget and a brief you
+              confirm — then deterministic code picks in-stock parts and RigCheck proves every fit.
+            </p>
+            <p lang="bn" className="mt-3 text-base text-board-fg">
+              বাজেট দিন, ব্যবহার বলুন — বাকিটা আমরা মিলিয়ে দেব।
+            </p>
+            <Link
+              href="/build-advisor"
+              prefetch={false}
+              className="mt-7 inline-flex h-12 items-center gap-2 rounded-[var(--radius-control)] bg-chrome-accent px-5 text-[0.95rem] font-bold text-[#1b1202] transition-[filter] hover:brightness-105"
+            >
+              Open Build Advisor
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
-          <div className="trace-rule mt-5" aria-hidden="true" />
-          <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {categories.map((c) => (
-              <li key={c.id}>
-                <Link
-                  href={`/catalog?category=${c.slug}`}
-                  className="group flex h-full min-h-[68px] items-center gap-3 rounded-[var(--radius)] border border-border bg-card px-4 py-3 transition-colors hover:border-primary"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-primary transition-colors group-hover:bg-primary"
+          <ol className="grid gap-3">
+            {STEPS.map((step, i) => (
+              <li key={step.title} className="flex gap-4 rounded-[var(--radius-card)] border border-board-line bg-white/[0.04] p-4">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full border border-copper/60 font-mono text-sm font-bold text-copper">
+                  {i + 1}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl leading-none">{step.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-board-muted">{step.body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* Popular products */}
+      {tabs.some((t) => t.products.length > 0) ? (
+        <section className="container-page py-12 sm:py-16" aria-labelledby="popular-title">
+          <SectionHeader
+            id="popular-title"
+            title="Popular right now"
+            description="What shoppers are picking across components, laptops and gear."
+            action={
+              <SectionLink href="/catalog?sort=rating">
+                Browse the catalog <ArrowRight className="size-4" aria-hidden="true" />
+              </SectionLink>
+            }
+          />
+          <div className="mt-6">
+            <ProductTabs tabs={tabs} />
+          </div>
+        </section>
+      ) : null}
+
+      {/* Department spotlights */}
+      {gpus.length > 0 || laptops.length > 0 ? (
+        <section className="container-page pb-12 sm:pb-16" aria-label="Department spotlights">
+          <div className="grid gap-4 lg:grid-cols-2">
+            {gpus.length > 0 ? (
+              <SpotlightPanel
+                title="Graphics cards that fit"
+                copy="Compare VRAM, length and PSU headroom — then let RigCheck prove clearance before you buy."
+                href="/catalog?category=graphics-card&sort=rating"
+                cta="Shop graphics cards"
+                products={gpus}
+              />
+            ) : null}
+            {laptops.length > 0 ? (
+              <SpotlightPanel
+                title="Laptops for work & study"
+                copy="Processor, memory, storage and display size laid out clearly — pick the spec you actually need."
+                href="/catalog?category=laptop&sort=rating"
+                cta="Shop laptops"
+                products={laptops}
+              />
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Promo banners (admin-managed) */}
+      {promos.length > 0 ? (
+        <section className="border-y border-border bg-surface-2/60 py-12 sm:py-16" aria-label="Store promotions">
+          <div className="container-page grid gap-4 md:grid-cols-2">
+            {promos.map((b) => (
+              <Link
+                key={b.id}
+                href={b.cta_href ?? "/catalog"}
+                prefetch={false}
+                className={cn(
+                  "group relative flex min-h-[190px] flex-col justify-between overflow-hidden rounded-[var(--radius-panel)] border p-6 transition-[filter,box-shadow]",
+                  PROMO_THEME[b.theme] ?? PROMO_THEME.board,
+                )}
+              >
+                {b.image_url ? (
+                  <Image
+                    src={b.image_url}
+                    alt=""
+                    fill
+                    sizes="(min-width: 768px) 50vw, 100vw"
+                    className="pointer-events-none object-cover opacity-20"
+                    unoptimized
                   />
-                  <span className="text-[0.95rem] font-medium leading-snug">{c.name}</span>
+                ) : null}
+                <BoardTraces className="pointer-events-none absolute -right-10 -top-6 h-[130%] w-[60%] opacity-25" />
+                <div className="relative max-w-md">
+                  {b.badge ? (
+                    <span className="inline-flex rounded-[var(--radius-chip)] bg-black/15 px-2 py-1 text-[11px] font-bold leading-none">
+                      {b.badge}
+                    </span>
+                  ) : null}
+                  <h3 className="mt-2.5 font-display text-3xl leading-[1.0] tracking-tight">{b.title}</h3>
+                  {b.subtitle ? <p className="mt-2 text-sm leading-relaxed opacity-85">{b.subtitle}</p> : null}
+                </div>
+                <span className="relative mt-5 inline-flex items-center gap-1.5 text-sm font-bold underline-offset-4 group-hover:underline">
+                  {b.cta_label ?? "Shop now"}
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Brands */}
+      {brands.length > 0 ? (
+        <section className="container-page py-12 sm:py-16" aria-labelledby="brands-title">
+          <SectionHeader id="brands-title" title="Shop by brand" description="The names shoppers in Bangladesh ask for most." />
+          <ul className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {brands.map((b) => (
+              <li key={b.brand}>
+                <Link
+                  href={`/catalog?brand=${encodeURIComponent(b.brand)}`}
+                  prefetch={false}
+                  className="group flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border bg-surface-1 px-3.5 py-3 transition-colors hover:border-primary"
+                >
+                  <span className="truncate font-display text-lg leading-none text-foreground group-hover:text-primary-ink">{b.brand}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{b.products_count}</span>
                 </Link>
               </li>
             ))}
@@ -151,59 +365,94 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      {/* Featured */}
-      {featured.length > 0 ? (
-        <section className="border-y border-border bg-card/50">
-          <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
-            <div className="flex items-end justify-between gap-4">
-              <h2 className="font-display text-3xl tracking-tight sm:text-4xl">Top-rated right now</h2>
-              <Link href="/catalog?sort=rating" className="hidden shrink-0 text-sm underline underline-offset-4 hover:text-primary sm:inline">
-                See top rated
-              </Link>
-            </div>
-            <div className="trace-rule mt-5" aria-hidden="true" />
-            <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-              {featured.map((p) => (
-                <ProductCard key={p.id} product={p} />
+      {/* FAQ + CTA */}
+      <section className="container-page pb-14 pt-2 sm:pb-20" aria-labelledby="faq-title">
+        <div className="grid gap-6 lg:grid-cols-[1.25fr_0.75fr]">
+          <div>
+            <h2 id="faq-title" className="font-display text-[1.9rem] leading-none sm:text-4xl">
+              Before you buy
+            </h2>
+            <div className="mt-5 divide-y divide-border overflow-hidden rounded-[var(--radius-panel)] border border-border bg-surface-1">
+              {FAQS.map((f) => (
+                <details key={f.q} className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 text-[0.95rem] font-semibold text-foreground hover:bg-accent/40 sm:px-5 [&::-webkit-details-marker]:hidden">
+                    {f.q}
+                    <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+                  </summary>
+                  <p className="px-4 pb-4 text-sm leading-relaxed text-muted-foreground sm:px-5">{f.a}</p>
+                </details>
               ))}
             </div>
           </div>
-        </section>
-      ) : (
-        <p className="mx-auto max-w-6xl px-4 py-12 text-sm text-muted-foreground sm:px-6">
-          The catalog could not be loaded — start the API with <code>pnpm dev:api</code> and seed it
-          with <code>pnpm seed</code>.
-        </p>
-      )}
-
-      {/* How the Build Advisor works */}
-      <section className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6">
-        <h2 className="font-display text-3xl tracking-tight sm:text-4xl">One AI step, then arithmetic</h2>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          The model only turns your words into a budget and a use case. Choosing parts, pricing
-          and compatibility are plain code, so every answer can be checked.
-        </p>
-        <div className="trace-rule mt-5" aria-hidden="true" />
-        <ol className="mt-7 grid gap-7 md:grid-cols-3">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className="relative pl-11">
-              <span
-                aria-hidden="true"
-                className="absolute left-0 top-0 grid h-7 w-7 place-items-center rounded-full border-2 border-primary bg-background font-mono text-sm font-bold text-primary"
-              >
-                {i + 1}
-              </span>
-              <h3 className="font-display text-xl leading-tight">{s.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{s.body}</p>
-            </li>
-          ))}
-        </ol>
-        <div className="mt-8">
-          <Link href="/build-advisor" className={buttonVariants({ size: "lg" })}>
-            Build my PC
-          </Link>
+          <aside className="on-chrome relative flex flex-col justify-between gap-6 overflow-hidden rounded-[var(--radius-panel)] bg-board p-6 text-board-fg">
+            <BoardTraces className="pointer-events-none absolute -right-8 bottom-0 h-[85%] w-[75%] text-copper opacity-30" />
+            <div className="relative">
+              <span className="tag text-copper">Build Advisor</span>
+              <h3 className="mt-2 font-display text-3xl leading-[1.0]">Have a budget in mind? Build it in a minute.</h3>
+              <p className="mt-3 text-sm leading-relaxed text-board-muted">
+                Describe the PC in Bangla or English. Confirm the brief, then let RigCheck pick parts that fit.
+              </p>
+            </div>
+            <Link
+              href="/build-advisor"
+              prefetch={false}
+              className="relative inline-flex h-11 w-fit items-center gap-2 rounded-[var(--radius-control)] bg-chrome-accent px-4 text-sm font-bold text-[#1b1202] hover:brightness-105"
+            >
+              Open Build Advisor
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </aside>
         </div>
       </section>
     </main>
+  );
+}
+
+function SpotlightPanel({
+  title,
+  copy,
+  href,
+  cta,
+  products,
+}: {
+  title: string;
+  copy: string;
+  href: string;
+  cta: string;
+  products: ProductListItem[];
+}) {
+  return (
+    <article className="flex flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-surface-1">
+      <div className="flex items-start justify-between gap-4 p-5 pb-4">
+        <div className="min-w-0">
+          <h3 className="font-display text-2xl leading-none">{title}</h3>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{copy}</p>
+        </div>
+        <Link
+          href={href}
+          prefetch={false}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-strong bg-surface-1 px-3 text-xs font-semibold text-foreground hover:border-foreground hover:bg-accent"
+        >
+          {cta}
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </Link>
+      </div>
+      <ul className="mt-auto divide-y divide-border border-t border-border">
+        {products.slice(0, 3).map((p) => (
+          <li key={p.id}>
+            <Link href={`/products/${p.slug}`} prefetch={false} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-accent/50">
+              <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-control)] border border-border bg-media-stage">
+                <ProductImage src={p.image_urls?.[0]} alt={p.name} sizes="56px" className="object-contain p-1.5" compact />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{p.name}</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">{p.brand ?? p.category_name}</span>
+              </span>
+              <Price value={p.price} compareAt={p.compare_at_price} endsAt={p.deal_ends_at} size="sm" showCompare={false} className="shrink-0" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </article>
   );
 }

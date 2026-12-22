@@ -6,3 +6,6 @@ onlyBuiltDependencies:
   - esbuild
 
 dangerouslyAllowAllBuilds: true
+
+minimumReleaseAgeExclude:
+  - '@types/three@0.188.0'

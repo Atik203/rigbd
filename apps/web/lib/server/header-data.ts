@@ -1,0 +1,44 @@
+import { cookies } from "next/headers";
+
+import { apiServer, withCookie, type Banner, type CartResult, type Category, type SessionUser } from "@/lib/api";
+
+export interface HeaderData {
+  categories: Category[];
+  user: SessionUser | null;
+  cartCount: number;
+  topStrip: Banner | null;
+}
+
+/** Server-side load for the storefront header. Never throws: header still renders if the API is down. */
+export async function getHeaderData(): Promise<HeaderData> {
+  const cookieStore = await cookies();
+  const cookie = cookieStore
+    .getAll()
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
+
+  const [catsResult, sessionResult, stripResult] = await Promise.all([
+    apiServer<{ categories: Category[] }>("/api/v1/categories").catch(() => ({ categories: [] as Category[] })),
+    cookie
+      ? apiServer<{ user: SessionUser | null }>("/api/v1/auth/session", withCookie(cookie)).catch(() => ({ user: null }))
+      : Promise.resolve({ user: null }),
+    apiServer<{ banners: Banner[] }>("/api/v1/banners?placement=top_strip").catch(() => ({ banners: [] as Banner[] })),
+  ]);
+
+  let cartCount = 0;
+  if (sessionResult.user && cookie) {
+    try {
+      const cart = await apiServer<CartResult>("/api/v1/cart", withCookie(cookie));
+      cartCount = (cart.items ?? []).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    } catch {
+      cartCount = 0;
+    }
+  }
+
+  return {
+    categories: catsResult.categories ?? [],
+    user: sessionResult.user,
+    cartCount,
+    topStrip: stripResult.banners?.[0] ?? null,
+  };
+}

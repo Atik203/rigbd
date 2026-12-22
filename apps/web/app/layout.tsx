@@ -32,16 +32,20 @@ const rajdhani = Rajdhani({
 });
 
 export const metadata: Metadata = {
-  title: "RigBd — Tech Shop & Custom PC Builder",
+  title: {
+    default: "RigBd — Tech Shop & Custom PC Builder",
+    template: "%s — RigBd",
+  },
   description:
     "Tech shop for components, laptops, monitors and gadgets in Bangladesh, with a RigCheck-verified PC Build Advisor.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f1f4ed",
+  themeColor: "#f2f4f1",
+  viewportFit: "cover",
 };
 
-const themeInit = `(function(){try{var t=localStorage.getItem("rigbd-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var el=document.documentElement;el.classList.toggle("dark",d);el.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#0a2219":"#f1f4ed");}catch(e){}})();`;
+const themeInit = `(function(){try{var t=localStorage.getItem("rigbd-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var el=document.documentElement;el.classList.toggle("dark",d);el.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#071a13":"#f2f4f1");}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -57,7 +61,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         <SiteHeader />
-        <div id="main" className="flex-1">
+        <div id="main" tabIndex={-1} className="flex-1 outline-none">
           {children}
         </div>
         <SiteFooter />
