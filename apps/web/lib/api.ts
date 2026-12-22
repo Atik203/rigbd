@@ -73,3 +73,102 @@ export interface BrandCount {
   brand: string;
   products_count: number;
 }
+
+export interface CartItemView {
+  cart_item_id: string;
+  quantity: number;
+  product_id: string;
+  name: string;
+  slug: string;
+  price: string;
+  stock: number;
+  image_urls: string[];
+  brand: string | null;
+  seller_id: string;
+  category_slug: string;
+  seller_shop_name: string | null;
+}
+
+export interface CartResult {
+  items: CartItemView[];
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  sellersCount: number;
+}
+
+export interface AddressView {
+  id: string;
+  label: string | null;
+  full_name: string;
+  phone: string;
+  street: string;
+  city: string;
+  district: string | null;
+  postal_code: string | null;
+  is_default: boolean;
+}
+
+export interface OrderItemView {
+  id: string;
+  product_id: string | null;
+  name_snapshot: string;
+  image_snapshot: string | null;
+  price_snapshot: string;
+  quantity: number;
+}
+
+export interface SubOrderView {
+  id: string;
+  order_id: string;
+  seller_id: string;
+  seller_shop_name?: string | null;
+  status: string;
+  tracking_code: string | null;
+  courier: string | null;
+  created_at: string;
+  items: OrderItemView[];
+}
+
+export interface OrderView {
+  id: string;
+  order_number: string;
+  user_id: string;
+  shipping_address: Record<string, unknown>;
+  subtotal: string;
+  delivery_fee: string;
+  total: string;
+  payment_provider: string | null;
+  payment_ref: string | null;
+  payment_status: string;
+  paid_at: string | null;
+  created_at: string;
+  sub_orders: SubOrderView[];
+}
+
+export interface PaymentResult {
+  provider: "stripe" | "mock";
+  paymentIntentId: string;
+  clientSecret: string | null;
+  publishableKey: string;
+}
+
+export interface CheckoutResult {
+  order: OrderView;
+  payment: PaymentResult;
+}
+
+export interface SellerOrderView extends SubOrderView {
+  order_number: string;
+  buyer_email: string;
+  order_payment_status: string;
+  order_total: string;
+}
+
+export function statusBadgeClass(status: string): string {
+  const base = "inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ";
+  if (status === "delivered" || status === "paid") return base + "border-emerald-300 bg-emerald-50 text-emerald-700";
+  if (status === "cancelled" || status === "failed") return base + "border-red-300 bg-red-50 text-red-700";
+  if (status === "unpaid") return base + "border-amber-300 bg-amber-50 text-amber-700";
+  return base + "border-sky-300 bg-sky-50 text-sky-700";
+}

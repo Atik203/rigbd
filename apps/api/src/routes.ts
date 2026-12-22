@@ -14,6 +14,10 @@ import { z } from "zod";
 
 import { type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
 import { getDb } from "./db";
+import { confirmOrderPaid, createPaymentIntent, paymentMode } from "./payments";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type DbRow = Record<string, any>;
 
 type Handler = (req: AuthRequest, res: Response) => Promise<void>;
 
@@ -37,6 +41,24 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 
 export function registerRoutes(app: Express): void {
   const sql = getDb();
+
+  function httpError(status: number, code: string, message: string): Error {
+    return Object.assign(new Error(message), { statusCode: status, code });
+  }
+
+  async function loadOrder(id: string): Promise<DbRow | null> {
+    const [order] = (await sql`select * from orders where id = ${id}`) as unknown as DbRow[];
+    if (!order) return null;
+    const subs = (await sql`
+      select so.*, s.shop_name as seller_shop_name
+      from sub_orders so left join sellers s on s.id = so.seller_id
+      where so.order_id = ${id} order by so.created_at asc`) as unknown as DbRow[];
+    for (const sub of subs) {
+      sub.items = await sql`
+        select * from order_items where sub_order_id = ${sub.id} order by created_at asc`;
+    }
+    return { ...order, sub_orders: subs };
+  }
 
   // ------------------------------------------------------------ auth
   app.post("/api/v1/auth/register", wrap(async (req, res) => {
@@ -374,5 +396,257 @@ export function registerRoutes(app: Express): void {
     const [pendingSellers] = await sql`select count(*)::int as total from sellers where status = 'pending'`;
     const [pendingProducts] = await sql`select count(*)::int as total from products where approval_status = 'pending'`;
     ok(res, { users: users.total, products: products.total, pending_sellers: pendingSellers.total, pending_products: pendingProducts.total });
+  }));
+
+  // ------------------------------------------------------------ cart + checkout (Phase 2)
+  async function cartFor(userId: string) {
+    const items = (await sql`
+      select ci.id as cart_item_id, ci.quantity, p.id as product_id, p.name, p.slug, p.price, p.stock,
+             p.image_urls, p.brand, p.specs, p.seller_id, c.slug as category_slug, s.shop_name as seller_shop_name
+      from cart_items ci
+      join products p on p.id = ci.product_id
+      join categories c on c.id = p.category_id
+      left join sellers s on s.id = p.seller_id
+      where ci.user_id = ${userId} and p.is_active = true and p.approval_status = 'approved'
+      order by ci.created_at asc`) as unknown as DbRow[];
+    const subtotal = items.reduce((sum, row) => sum + Number(row.price) * Number(row.quantity ?? 0), 0);
+    const sellersCount = new Set(items.map((i) => i.seller_id)).size;
+    const deliveryFee = subtotal === 0 || subtotal >= 50000 ? 0 : 60 * sellersCount;
+    return { items, subtotal, deliveryFee, total: subtotal + deliveryFee, sellersCount };
+  }
+
+  app.get("/api/v1/cart", requireAuth, wrap(async (req, res) => {
+    ok(res, await cartFor(req.user!.id));
+  }));
+
+  app.post("/api/v1/cart/items", requireAuth, wrap(async (req, res) => {
+    const input = parse(z.object({ productId: z.string().uuid(), quantity: z.number().int().min(1).default(1) }), req.body);
+    const [product] = await sql`select * from products where id = ${input.productId} and is_active = true and approval_status = 'approved'`;
+    if (!product) return fail(res, 404, "NOT_FOUND", "Product not found");
+    const [existing] = await sql`select quantity from cart_items where user_id = ${req.user!.id} and product_id = ${input.productId}`;
+    const nextQty = (existing?.quantity ?? 0) + input.quantity;
+    if (nextQty > product.stock) return fail(res, 409, "INSUFFICIENT_STOCK", `Only ${product.stock} in stock`);
+    const [row] = await sql`
+      insert into cart_items (user_id, product_id, quantity)
+      values (${req.user!.id}, ${input.productId}, ${nextQty})
+      on conflict (user_id, product_id) do update set quantity = excluded.quantity, updated_at = now()
+      returning *`;
+    ok(res, { item: row, cart: await cartFor(req.user!.id) }, 201);
+  }));
+
+  app.patch("/api/v1/cart/items/:id", requireAuth, wrap(async (req, res) => {
+    const input = parse(z.object({ quantity: z.number().int().min(0) }), req.body);
+    const [row] = await sql`
+      select ci.*, p.stock as product_stock from cart_items ci
+      join products p on p.id = ci.product_id
+      where ci.id = ${req.params.id} and ci.user_id = ${req.user!.id}`;
+    if (!row) return fail(res, 404, "NOT_FOUND", "Cart item not found");
+    if (input.quantity === 0) {
+      await sql`delete from cart_items where id = ${row.id}`;
+      return ok(res, { cart: await cartFor(req.user!.id) });
+    }
+    if (input.quantity > row.product_stock) return fail(res, 409, "INSUFFICIENT_STOCK", `Only ${row.product_stock} in stock`);
+    await sql`update cart_items set quantity = ${input.quantity}, updated_at = now() where id = ${row.id}`;
+    ok(res, { cart: await cartFor(req.user!.id) });
+  }));
+
+  app.delete("/api/v1/cart/items/:id", requireAuth, wrap(async (req, res) => {
+    const rows = await sql`delete from cart_items where id = ${req.params.id} and user_id = ${req.user!.id} returning id`;
+    if (!rows.length) return fail(res, 404, "NOT_FOUND", "Cart item not found");
+    ok(res, { cart: await cartFor(req.user!.id) });
+  }));
+
+  app.delete("/api/v1/cart", requireAuth, wrap(async (req, res) => {
+    await sql`delete from cart_items where user_id = ${req.user!.id}`;
+    ok(res, { cart: await cartFor(req.user!.id) });
+  }));
+
+  const checkoutSchema = z
+    .object({
+      addressId: z.string().uuid().optional(),
+      shippingAddress: addressSchema.optional(),
+      saveAddress: z.boolean().optional(),
+    })
+    .refine((v) => v.addressId || v.shippingAddress, { message: "addressId or shippingAddress is required" });
+
+  app.post("/api/v1/checkout", requireAuth, wrap(async (req, res) => {
+    const input = parse(checkoutSchema, req.body);
+    let shipping: unknown;
+    if (input.addressId) {
+      const [addr] = await sql`select * from addresses where id = ${input.addressId} and user_id = ${req.user!.id}`;
+      if (!addr) return fail(res, 404, "NOT_FOUND", "Address not found");
+      shipping = addr;
+    } else {
+      shipping = input.shippingAddress;
+    }
+    const cart = await cartFor(req.user!.id);
+    if (!cart.items.length) return fail(res, 400, "EMPTY_CART", "Your cart is empty");
+    for (const item of cart.items as Array<{ quantity: number; stock: number; name: string }>) {
+      if (item.quantity > item.stock) {
+        return fail(res, 409, "INSUFFICIENT_STOCK", `Only ${item.stock} in stock for ${item.name}`);
+      }
+    }
+    const groups = new Map<string, typeof cart.items>();
+    for (const item of cart.items) {
+      const g = groups.get(item.seller_id as string) ?? [];
+      g.push(item);
+      groups.set(item.seller_id as string, g);
+    }
+    let orderNumber = "";
+    for (let i = 0; i < 5; i++) {
+      orderNumber = `RIG${Date.now().toString(36).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`;
+      const [exists] = await sql`select id from orders where order_number = ${orderNumber}`;
+      if (!exists) break;
+    }
+    const order = await sql.begin(async (tx) => {
+      for (const item of cart.items as Array<{ product_id: string; quantity: number; name: string }>) {
+        const [upd] = await tx`
+          update products set stock = stock - ${item.quantity}
+          where id = ${item.product_id} and stock >= ${item.quantity} returning id`;
+        if (!upd) throw httpError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${item.name}`);
+      }
+      const [created] = await tx`
+        insert into orders (order_number, user_id, shipping_address, subtotal, delivery_fee, total, payment_status)
+        values (${orderNumber}, ${req.user!.id}, ${tx.json(shipping as never)}, ${cart.subtotal}, ${cart.deliveryFee}, ${cart.total}, 'unpaid')
+        returning *`;
+      for (const [sellerId, gItems] of groups) {
+        const [sub] = await tx`
+          insert into sub_orders (order_id, seller_id, status) values (${created.id}, ${sellerId}, 'placed') returning id`;
+        for (const item of gItems as DbRow[]) {
+          await tx`
+            insert into order_items (order_id, sub_order_id, product_id, seller_id, name_snapshot, image_snapshot, price_snapshot, specs_snapshot, quantity)
+            values (${created.id}, ${sub.id}, ${item.product_id}, ${sellerId}, ${item.name},
+                    ${(item.image_urls as string[] | undefined)?.[0] ?? null}, ${item.price},
+                    ${tx.json((item.specs ?? {}) as never)}, ${item.quantity})`;
+        }
+      }
+      await tx`delete from cart_items where user_id = ${req.user!.id}`;
+      if (input.shippingAddress && input.saveAddress) {
+        const a = input.shippingAddress;
+        await tx`
+          insert into addresses (user_id, label, full_name, phone, street, city, district, postal_code, is_default)
+          values (${req.user!.id}, ${a.label ?? null}, ${a.fullName}, ${a.phone}, ${a.street}, ${a.city}, ${a.district ?? null}, ${a.postalCode ?? null}, false)`;
+      }
+      return created;
+    });
+    let payment;
+    try {
+      payment = await createPaymentIntent({ id: order.id, orderNumber, total: Number(cart.total) });
+    } catch (err) {
+      return fail(res, 502, "PAYMENT_FAILED", `Order ${orderNumber} created (${order.id}) but payment could not be initiated: ${(err as Error).message}`);
+    }
+    ok(res, { order: await loadOrder(order.id), payment }, 201);
+  }));
+
+  app.post("/api/v1/payments/mock/confirm", requireAuth, wrap(async (req, res) => {
+    if (paymentMode() !== "mock") return fail(res, 403, "MOCK_DISABLED", "Mock payments are disabled when Stripe is configured");
+    const input = parse(z.object({ orderId: z.string().uuid() }), req.body);
+    const [order] = await sql`select * from orders where id = ${input.orderId}`;
+    if (!order || (order.user_id !== req.user!.id && req.user!.role !== "admin")) {
+      return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    const paid = await confirmOrderPaid(order.id);
+    if (!paid) return fail(res, 409, "NOT_PAYABLE", "Order cannot be marked paid in its current state");
+    ok(res, { order: await loadOrder(order.id) });
+  }));
+
+  app.get("/api/v1/orders", requireAuth, wrap(async (req, res) => {
+    const rows = await sql`select id from orders where user_id = ${req.user!.id} order by created_at desc limit 50`;
+    const orders = [];
+    for (const r of rows) orders.push(await loadOrder(r.id));
+    ok(res, { orders });
+  }));
+
+  app.get("/api/v1/orders/:id", requireAuth, wrap(async (req, res) => {
+    const order = await loadOrder(req.params.id);
+    if (!order || (order.user_id !== req.user!.id && req.user!.role !== "admin")) {
+      return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    ok(res, { order });
+  }));
+
+  app.post("/api/v1/orders/:id/cancel", requireAuth, wrap(async (req, res) => {
+    const existing = await loadOrder(req.params.id);
+    if (!existing || (existing.user_id !== req.user!.id && req.user!.role !== "admin")) {
+      return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    const subs = existing.sub_orders as DbRow[];
+    if (!subs.every((s) => ["placed", "confirmed"].includes(String(s.status)))) {
+      return fail(res, 409, "TOO_LATE_TO_CANCEL", "Orders already packed/shipped cannot be cancelled");
+    }
+    await sql.begin(async (tx) => {
+      for (const sub of subs) {
+        for (const item of sub.items as DbRow[]) {
+          if (item.product_id) {
+            await tx`update products set stock = stock + ${item.quantity} where id = ${item.product_id}`;
+          }
+        }
+        await tx`update sub_orders set status = 'cancelled' where id = ${sub.id}`;
+      }
+      await tx`
+        update orders set payment_status = case when payment_status = 'paid' then 'refunded' else payment_status end
+        where id = ${existing.id}`;
+    });
+    ok(res, { order: await loadOrder(existing.id) });
+  }));
+
+  const SUB_ORDER_FLOW: Record<string, string[]> = {
+    placed: ["confirmed", "cancelled"],
+    confirmed: ["packed", "cancelled"],
+    packed: ["shipped"],
+    shipped: ["out_for_delivery"],
+    out_for_delivery: ["delivered"],
+    delivered: [],
+    cancelled: [],
+  };
+
+  app.get("/api/v1/seller/orders", requireRole("seller"), wrap(async (req, res) => {
+    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
+    if (!seller) return fail(res, 404, "NOT_FOUND", "No seller profile");
+    const subs = await sql`
+      select so.*, o.order_number, o.user_id as buyer_id, o.payment_status as order_payment_status,
+             o.total as order_total, o.created_at as order_created_at, u.email as buyer_email
+      from sub_orders so
+      join orders o on o.id = so.order_id
+      join users u on u.id = o.user_id
+      where so.seller_id = ${seller.id} order by so.created_at desc limit 100`;
+    for (const sub of subs) {
+      (sub as Record<string, unknown>).items = await sql`
+        select * from order_items where sub_order_id = ${sub.id} order by created_at asc`;
+    }
+    ok(res, { items: subs });
+  }));
+
+  app.patch("/api/v1/seller/orders/:id/status", requireRole("seller"), wrap(async (req, res) => {
+    const input = parse(
+      z.object({
+        status: z.enum(["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered", "cancelled"]),
+        trackingCode: z.string().trim().max(120).nullable().optional(),
+        courier: z.string().trim().max(120).nullable().optional(),
+      }),
+      req.body,
+    );
+    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
+    const [cur] = await sql`select * from sub_orders where id = ${req.params.id} and seller_id = ${seller?.id ?? null}`;
+    if (!cur) return fail(res, 404, "NOT_FOUND", "Sub-order not found");
+    const allowed = SUB_ORDER_FLOW[cur.status] ?? [];
+    if (input.status !== cur.status && !allowed.includes(input.status)) {
+      return fail(res, 400, "INVALID_TRANSITION", `Cannot move ${cur.status} → ${input.status}`);
+    }
+    const [sub] = await sql`
+      update sub_orders set
+        status = ${input.status},
+        tracking_code = ${input.trackingCode !== undefined ? input.trackingCode : cur.tracking_code},
+        courier = ${input.courier !== undefined ? input.courier : cur.courier}
+      where id = ${cur.id} returning *`;
+    ok(res, { sub_order: sub });
+  }));
+
+  app.get("/api/v1/admin/orders", requireRole("admin"), wrap(async (_req, res) => {
+    const rows = await sql`
+      select o.*, u.email as buyer_email, u.name as buyer_name
+      from orders o join users u on u.id = o.user_id
+      order by o.created_at desc limit 100`;
+    ok(res, { items: rows });
   }));
 }

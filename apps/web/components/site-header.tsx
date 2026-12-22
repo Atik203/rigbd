@@ -48,6 +48,12 @@ export function SiteHeader() {
           <Link href="/catalog" className="px-2 py-1 hover:underline">
             Catalog
           </Link>
+          <Link href="/cart" className="px-2 py-1 hover:underline">
+            Cart
+          </Link>
+          <Link href="/orders" className="px-2 py-1 hover:underline">
+            Orders
+          </Link>
           <span className="px-2 py-1 text-muted-foreground" title="Coming in Phase 3">
             Build Advisor
           </span>

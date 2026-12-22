@@ -3,9 +3,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AddToCart } from "@/components/add-to-cart";
 import { ProductCard } from "@/components/product-card";
 import { ReviewForm } from "@/components/review-form";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { apiServer, type ProductDetail, type ProductsResult, type Review } from "@/lib/api";
 import { formatBDT, specValueText } from "@/lib/format";
 
@@ -106,9 +107,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           ) : null}
 
           <div className="flex gap-3 pt-4">
-            <Button size="lg" disabled aria-disabled title="Cart arrives in Phase 2">
-              Add to cart (Phase 2)
-            </Button>
+            <AddToCart productId={product.id} stock={product.stock} />
             <Link
               href={`/catalog?brand=${encodeURIComponent(product.brand ?? "")}`}
               className={buttonVariants({ size: "lg", variant: "outline" })}
