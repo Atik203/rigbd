@@ -87,19 +87,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       product.description?.trim() || `${product.name} — specifications, availability and reviews at RigBd.`;
     const priceLabel = `৳${price.toLocaleString("en-IN")}${product.stock > 0 ? " · in stock" : ""}`;
     const description = `${baseDescription.slice(0, 118)} — ${priceLabel}, Cash on Delivery across Bangladesh.`.slice(0, 160);
-    const image = product.image_urls?.find((url) => /^https?:\/\//i.test(url)) ?? null;
+    // Social cards always use the branded RigBd cover: hotlinked reference photos can be blocked by their hosts.
     return {
       title: product.name,
       description,
       keywords: [product.name, product.brand ?? "", product.category_name, "price in Bangladesh", "RigBd"].filter(Boolean),
       alternates: { canonical: path },
-      openGraph: openGraphFor({
-        title: `${product.name} — RigBd`,
-        description,
-        path,
-        image: image ? absoluteImageUrl(image) : null,
-      }),
-      twitter: twitterFor({ title: `${product.name} — RigBd`, description, image: image ? absoluteImageUrl(image) : null }),
+      openGraph: openGraphFor({ title: `${product.name} — RigBd`, description, path }),
+      twitter: twitterFor({ title: `${product.name} — RigBd`, description }),
     };
   } catch {
     return { title: "Product not found", robots: { index: false, follow: true } };
