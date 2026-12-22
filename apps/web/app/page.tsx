@@ -83,7 +83,7 @@ export default async function HomePage() {
               <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
                 <div>
                   <h2 className="font-display text-xl leading-none">Sample build — gaming, 1440p</h2>
-                  <p className="mt-1 text-xs text-muted-foreground">Built from the live catalog in this demo</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Assembled and verified against the live catalog</p>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-success/50 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success">
                   <ShieldCheck aria-hidden="true" className="size-3.5" /> RigCheck passed

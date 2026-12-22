@@ -39,9 +39,9 @@ function InnerForm({ clientSecret, orderId }: { clientSecret: string; orderId: s
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 rounded-[var(--radius)] border p-4">
-      <p className="font-medium">Pay with card (Stripe test mode)</p>
+      <p className="font-medium">Pay by card</p>
       <p className="text-xs text-muted-foreground">
-        Use test card 4242 4242 4242 4242 with any future expiry/CVC.
+        Enter your card details to complete the order. Payments are encrypted and processed by Stripe.
       </p>
       <PaymentElement />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}

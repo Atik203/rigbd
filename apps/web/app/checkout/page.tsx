@@ -111,13 +111,12 @@ export default function CheckoutPage() {
             />
           ) : (
             <div className="rounded-[var(--radius)] border p-4">
-              <p className="font-medium">Demo payment (mock provider)</p>
+              <p className="font-medium">Confirm payment</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                No Stripe keys are configured, so this demo confirms payment instantly.
-                Configure Stripe test keys to exercise the real PaymentIntent + webhook flow.
+                Card payments are not configured on this deployment. Confirm to place the order.
               </p>
               <Button onClick={confirmMock} disabled={confirming} size="lg" className="mt-3">
-                {confirming ? "Confirming…" : `Confirm demo payment of ${formatBDT(cart.total)}`}
+                {confirming ? "Confirming…" : `Confirm payment of ${formatBDT(cart.total)}`}
               </Button>
             </div>
           )}
@@ -204,7 +203,7 @@ export default function CheckoutPage() {
             {placing ? "Placing order…" : "Place order"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            Demo store: payments run in Stripe test mode (or the built-in mock provider) — no real charges.
+            Payments are encrypted and processed securely by Stripe.
           </p>
         </div>
       )}

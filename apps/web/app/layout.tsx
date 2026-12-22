@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Hind_Siliguri, Rajdhani, Saira_Condensed } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 
 import "./globals.css";
@@ -33,7 +34,7 @@ const rajdhani = Rajdhani({
 export const metadata: Metadata = {
   title: "RigBd — Tech Shop & Custom PC Builder",
   description:
-    "Tech shop for components, laptops, monitors and gadgets in Bangladesh, with a RigCheck-verified PC Build Advisor. Demo prices and stock are illustrative.",
+    "Tech shop for components, laptops, monitors and gadgets in Bangladesh, with a RigCheck-verified PC Build Advisor.",
 };
 
 export const viewport: Viewport = {
@@ -59,16 +60,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <div id="main" className="flex-1">
           {children}
         </div>
-        <footer className="mt-16 border-t border-border bg-card">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p className="font-display text-lg text-foreground">RigBd</p>
-            <p className="max-w-2xl text-xs leading-relaxed">
-              Demo store — prices and stock are illustrative. Product names belong to their
-              owners; no affiliation. Specifications are collected from public listings; check
-              the manufacturer page for the authoritative sheet.
-            </p>
-          </div>
-        </footer>
+        <SiteFooter />
       </body>
     </html>
   );

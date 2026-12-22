@@ -87,7 +87,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
             </span>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Demo imagery — check the manufacturer page for the authoritative sheet
+            Check the manufacturer page for the full specification sheet.
           </p>
         </div>
 
@@ -116,7 +116,6 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 {formatBDT(product.compare_at_price)}
               </p>
             ) : null}
-            <span className="ml-auto text-xs text-muted-foreground">Demo price</span>
           </div>
 
           {keySpecs.length > 0 ? (
@@ -164,7 +163,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           </div>
 
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Demo store: prices and stock are illustrative — verify current specs before purchase.
+            Free delivery on orders over ৳50,000 — stock is confirmed at checkout.
           </p>
         </div>
       </div>

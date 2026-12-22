@@ -193,15 +193,14 @@ export default function BuildAdvisorPage() {
       <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
         Describe your dream PC in English, Bangla or Banglish — AI extracts the budget and
         requirements, you confirm them, and our deterministic RigCheck engine assembles a
-        compatible build from in-stock parts. Demo prices are illustrative.
+        compatible build from in-stock parts.
       </p>
       {authed === false ? (
         <p className="mt-4 rounded-[var(--radius)] border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning" role="status">
-          Sign in to extract intent and build —{" "}
           <Link href="/login" className="font-semibold underline underline-offset-4">
-            Login
+            Log in
           </Link>{" "}
-          with the demo customer <span className="font-mono">customer@rigbd.demo / Customer@1234</span>.
+          to extract intent and build your PC.
         </p>
       ) : null}
 

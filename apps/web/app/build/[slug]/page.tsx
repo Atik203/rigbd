@@ -32,7 +32,7 @@ export default async function PublicBuildPage({ params }: { params: Promise<{ sl
       <p className="text-sm text-muted-foreground">Shared RigBd build</p>
       <h1 className="mt-1 font-display text-4xl tracking-tight">{b.title ?? "Custom PC build"}</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Total {formatBDT(b.total_price)} · RigCheck verified · Demo prices are illustrative
+        Total {formatBDT(b.total_price)} · RigCheck verified
       </p>
       {b.warnings?.length ? <p className="mt-2 text-sm text-warning">{b.warnings.join(" · ")}</p> : null}
 

@@ -35,9 +35,7 @@ export default function LoginPage() {
   return (
     <main className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center px-4 py-16">
       <h1 className="font-display text-4xl tracking-tight">Welcome back</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Demo accounts: customer@rigbd.demo / Customer@1234 · admin@rigbd.demo / Admin@1234
-      </p>
+      <p className="mt-1 text-sm text-muted-foreground">Sign in to check out and track your orders.</p>
       <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
         <label className="text-sm">
           Email

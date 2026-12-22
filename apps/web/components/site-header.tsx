@@ -42,8 +42,8 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-border bg-background/92 backdrop-blur">
       <div className="border-b border-border">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-1.5 text-xs text-muted-foreground sm:px-6">
-          <span>Demo store — prices are illustrative</span>
-          <span className="hidden sm:inline">Dhaka, Bangladesh</span>
+          <span>Free delivery on orders over ৳50,000</span>
+          <span className="hidden sm:inline">Delivery across Bangladesh</span>
         </div>
       </div>
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">

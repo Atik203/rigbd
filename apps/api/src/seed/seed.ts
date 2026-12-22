@@ -87,8 +87,13 @@ async function main(): Promise<void> {
   // demo users
   const demoUsers = [
     { name: "RigBd Admin", email: "admin@rigbd.demo", password: "Admin@1234", role: "admin" },
-    { name: "Demo Customer", email: "customer@rigbd.demo", password: "Customer@1234", role: "customer" },
-    ...DEMO_SELLERS.map((s, i) => ({ name: `Shop Owner ${i + 1}`, email: s.email, password: "Seller@1234", role: "seller" })),
+    { name: "Arif Hossain", email: "customer@rigbd.demo", password: "Customer@1234", role: "customer" },
+    ...DEMO_SELLERS.map((s, i) => ({
+      name: ["Rezaul Karim", "Nadia Islam", "Sabbir Rahman", "Fahim Chowdhury"][i] ?? `Seller ${i + 1}`,
+      email: s.email,
+      password: "Seller@1234",
+      role: "seller",
+    })),
   ];
   const userIds = new Map<string, string>();
   for (const u of demoUsers) {

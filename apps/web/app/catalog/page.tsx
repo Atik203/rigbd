@@ -59,7 +59,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="font-display text-4xl tracking-tight sm:text-5xl">All parts</h1>
         <p className="tabular font-mono text-sm text-muted-foreground">
-          {result.total.toLocaleString("en-IN")} products · demo prices illustrative
+          {result.total.toLocaleString("en-IN")} products
         </p>
       </div>
 
