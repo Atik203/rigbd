@@ -1,7 +1,8 @@
 /**
  * Seed internal RigBd team demo accounts (single-vendor roles).
  * Run: pnpm --filter @rigbd/api seed:team
- * Idempotent — re-running restores the demo passwords and roles.
+ * Idempotent — re-running restores the demo roles and resets passwords to the
+ * DEMO_*_PASSWORD values in .env.local (never hardcoded; see .env.example).
  */
 import "../env";
 
@@ -9,9 +10,27 @@ import bcrypt from "bcryptjs";
 
 import { getDb } from "../db";
 
+function demoPassword(key: string): string {
+  const value = process.env[key]?.trim();
+  if (!value || value.length < 8) {
+    throw new Error(`${key} must be set to at least 8 characters in .env.local (see .env.example)`);
+  }
+  return value;
+}
+
 const TEAM = [
-  { name: "Nusrat Jahan", email: "manager@rigbd.demo", password: "Manager@1234", role: "manager" },
-  { name: "Tanvir Hasan", email: "staff@rigbd.demo", password: "Staff@1234", role: "staff" },
+  {
+    name: process.env.DEMO_MANAGER_NAME ?? "Nusrat Jahan",
+    email: process.env.DEMO_MANAGER_EMAIL ?? "manager@rigbd.demo",
+    password: demoPassword("DEMO_MANAGER_PASSWORD"),
+    role: "manager",
+  },
+  {
+    name: process.env.DEMO_STAFF_NAME ?? "Tanvir Hasan",
+    email: process.env.DEMO_STAFF_EMAIL ?? "staff@rigbd.demo",
+    password: demoPassword("DEMO_STAFF_PASSWORD"),
+    role: "staff",
+  },
 ] as const;
 
 async function main(): Promise<void> {

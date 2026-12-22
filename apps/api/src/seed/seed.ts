@@ -1,4 +1,5 @@
-import { readFileSync } from "fs";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "path";
 
 import { slugify } from "@rigbd/shared";
@@ -86,25 +87,62 @@ async function main(): Promise<void> {
   console.log(`categories: ${categoryIds.size}`);
 
   // Single-vendor: RigBd team roles (customer / staff / manager / admin).
+  // Passwords are never hardcoded: they come from DEMO_*_PASSWORD in .env.local
+  // (see .env.example placeholders) so a public repo reveals no live credentials.
+  function demoPassword(key: string): string {
+    const value = process.env[key]?.trim();
+    if (!value || value.length < 8) {
+      throw new Error(`${key} must be set to at least 8 characters in .env.local (see .env.example)`);
+    }
+    return value;
+  }
   const demoUsers = [
-    { name: "RigBd Admin", email: "admin@rigbd.demo", password: "Admin@1234", role: "admin" },
-    { name: "Nusrat Jahan", email: "manager@rigbd.demo", password: "Manager@1234", role: "manager" },
-    { name: "Tanvir Hasan", email: "staff@rigbd.demo", password: "Staff@1234", role: "staff" },
-    { name: "Arif Hossain", email: "customer@rigbd.demo", password: "Customer@1234", role: "customer" },
+    {
+      name: process.env.DEMO_ADMIN_NAME ?? "RigBd Admin",
+      email: process.env.DEMO_ADMIN_EMAIL ?? "admin@rigbd.demo",
+      password: demoPassword("DEMO_ADMIN_PASSWORD"),
+      role: "admin",
+      active: true,
+    },
+    {
+      name: process.env.DEMO_MANAGER_NAME ?? "Nusrat Jahan",
+      email: process.env.DEMO_MANAGER_EMAIL ?? "manager@rigbd.demo",
+      password: demoPassword("DEMO_MANAGER_PASSWORD"),
+      role: "manager",
+      active: true,
+    },
+    {
+      name: process.env.DEMO_STAFF_NAME ?? "Tanvir Hasan",
+      email: process.env.DEMO_STAFF_EMAIL ?? "staff@rigbd.demo",
+      password: demoPassword("DEMO_STAFF_PASSWORD"),
+      role: "staff",
+      active: true,
+    },
+    {
+      name: process.env.DEMO_CUSTOMER_NAME ?? "Arif Hossain",
+      email: process.env.DEMO_CUSTOMER_EMAIL ?? "customer@rigbd.demo",
+      password: demoPassword("DEMO_CUSTOMER_PASSWORD"),
+      role: "customer",
+      active: true,
+    },
+    // Legacy seller accounts remain only as hidden internal inventory groups for product ownership:
+    // random unknown passwords and inactive — they cannot be used to sign in.
     ...DEMO_SELLERS.map((s, i) => ({
       name: ["Rezaul Karim", "Nadia Islam", "Sabbir Rahman", "Fahim Chowdhury"][i] ?? `RigBd Operations ${i + 1}`,
       email: s.email,
-      password: "Staff@1234",
+      password: randomBytes(24).toString("hex"),
       role: "staff",
+      active: false,
     })),
   ];
   const userIds = new Map<string, string>();
   for (const u of demoUsers) {
     const passwordHash = await bcrypt.hash(u.password, 12);
     const [row] = await sql`
-      insert into users (name, email, password_hash, role)
-      values (${u.name}, ${u.email}, ${passwordHash}, ${u.role})
-      on conflict (email) do update set name = excluded.name, password_hash = excluded.password_hash, role = excluded.role, is_active = true
+      insert into users (name, email, password_hash, role, is_active)
+      values (${u.name}, ${u.email}, ${passwordHash}, ${u.role}, ${u.active})
+      on conflict (email) do update set
+        name = excluded.name, password_hash = excluded.password_hash, role = excluded.role, is_active = excluded.is_active
       returning id`;
     userIds.set(u.email, row.id);
   }
