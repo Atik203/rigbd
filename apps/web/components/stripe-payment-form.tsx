@@ -23,12 +23,20 @@ function InnerForm({ clientSecret, orderId }: { clientSecret: string; orderId: s
     if (!stripe || !elements) return;
     setBusy(true);
     setError(null);
-    const { error: stripeError } = await stripe.confirmPayment({
-      elements,
-      clientSecret,
-      confirmParams: { return_url: `${window.location.origin}/orders/${orderId}` },
-      redirect: "if_required",
-    });
+    let stripeError: { message?: string } | null = null;
+    try {
+      const result = await stripe.confirmPayment({
+        elements,
+        clientSecret,
+        confirmParams: { return_url: `${window.location.origin}/orders/${orderId}` },
+        redirect: "if_required",
+      });
+      stripeError = result.error ?? null;
+    } catch {
+      setBusy(false);
+      setError("Payment could not be completed. Check your connection and try again.");
+      return;
+    }
     if (stripeError) {
       setBusy(false);
       setError(stripeError.message ?? "Payment failed");
@@ -41,20 +49,24 @@ function InnerForm({ clientSecret, orderId }: { clientSecret: string; orderId: s
       apiClient(`/api/v1/orders/${orderId}/sync-payment`, { method: "POST" }).catch(() => null),
       new Promise((resolve) => window.setTimeout(resolve, 2500)),
     ]);
-    router.push(`/orders/${orderId}`);
+    router.push(`/orders/${orderId}?placed=1`);
     router.refresh();
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 rounded-[var(--radius)] border p-4">
-      <p className="font-medium">Pay by card</p>
-      <p className="text-xs text-muted-foreground">
-        Enter your card details to complete the order. Payments are encrypted and processed by Stripe.
+    <form onSubmit={submit} className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-border bg-surface-1 p-4">
+      <p className="font-semibold">Pay by card</p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Enter your card details to complete the order. Payments are encrypted and processed securely by Stripe.
       </p>
       <PaymentElement />
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm font-medium text-destructive">
+          {error}
+        </p>
+      ) : null}
       <Button type="submit" disabled={busy || !stripe || !elements} size="lg">
-        {busy ? "Processing…" : "Pay now"}
+        {busy ? "Processing payment…" : "Pay now"}
       </Button>
     </form>
   );

@@ -174,6 +174,7 @@ export interface CartResult {
   deliveryFee: number;
   total: number;
   sellersCount: number;
+  deliveryZones?: { insideDhaka: number; outsideDhaka: number };
 }
 
 export interface AddressView {
@@ -206,6 +207,7 @@ export interface SubOrderView {
   tracking_code: string | null;
   courier: string | null;
   created_at: string;
+  updated_at?: string | null;
   items: OrderItemView[];
 }
 
@@ -220,6 +222,8 @@ export interface OrderView {
   payment_provider: string | null;
   payment_ref: string | null;
   payment_status: string;
+  payment_method?: "online" | "cod";
+  delivery_zone?: "inside_dhaka" | "outside_dhaka";
   paid_at: string | null;
   created_at: string;
   sub_orders: SubOrderView[];
@@ -234,7 +238,7 @@ export interface PaymentResult {
 
 export interface CheckoutResult {
   order: OrderView;
-  payment: PaymentResult;
+  payment: PaymentResult | null;
 }
 
 export interface SellerOrderView extends SubOrderView {

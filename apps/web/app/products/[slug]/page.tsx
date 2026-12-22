@@ -298,15 +298,15 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               <span>
                 <span className="font-semibold">Delivery across Bangladesh</span>
                 <span className="block text-xs text-muted-foreground">
-                  Free on orders over ৳50,000 · flat ৳60 below that
+                  Inside Dhaka ৳80 · Outside Dhaka ৳130 · Cash on Delivery available
                 </span>
               </span>
             </li>
             <li className="flex items-start gap-3">
               <CreditCard className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />
               <span>
-                <span className="font-semibold">Secure card payments</span>
-                <span className="block text-xs text-muted-foreground">Processed by Stripe</span>
+                <span className="font-semibold">Pay Cash on Delivery or by card</span>
+                <span className="block text-xs text-muted-foreground">Card payments processed securely by Stripe</span>
               </span>
             </li>
             <li className="flex items-start gap-3">

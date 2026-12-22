@@ -5,8 +5,8 @@ import { ChipMark } from "@/components/chip-mark";
 import { NAV_GROUPS, categoryMeta } from "@/lib/catalog";
 
 const TRUST = [
-  { icon: Truck, title: "Delivery across Bangladesh", note: "Free over ৳50,000 · flat ৳60 below" },
-  { icon: CreditCard, title: "Secure card payments", note: "Processed by Stripe" },
+  { icon: Truck, title: "Delivery across Bangladesh", note: "Inside Dhaka ৳80 · Outside Dhaka ৳130" },
+  { icon: CreditCard, title: "Cash on Delivery or Stripe", note: "Pay on arrival or by card online" },
   { icon: ShieldCheck, title: "RigCheck-verified builds", note: "Socket, power and clearance proven" },
   { icon: MapPin, title: "Based in Dhaka", note: "Serving customers nationwide" },
 ];
@@ -105,7 +105,7 @@ export function SiteFooter() {
           <div className="flex flex-col gap-1 text-xs text-chrome-muted sm:flex-row sm:items-center sm:gap-4">
             <p>© {new Date().getFullYear()} RigBd. All rights reserved.</p>
             <span aria-hidden="true" className="hidden h-3 w-px bg-chrome-line sm:block" />
-            <p>Prices in BDT (৳) · Card payments via Stripe</p>
+            <p>Prices in BDT (৳) · Cash on Delivery or card via Stripe</p>
           </div>
         </div>
       </div>

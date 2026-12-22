@@ -82,6 +82,9 @@ export interface AdminFulfilment {
   buyer_email: string;
   buyer_phone?: string | null;
   order_payment_status: string;
+  order_payment_provider?: string | null;
+  order_payment_method?: string | null;
+  order_delivery_zone?: string | null;
   order_total: string | number;
   order_created_at: string;
   shipping_address: Record<string, unknown> | null;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Minus, Plus, ShieldCheck, ShoppingCart, Trash2, Truck } from "lucide-react";
+import { ArrowRight, Banknote, Minus, Plus, ShieldCheck, ShoppingCart, Trash2, Truck } from "lucide-react";
 
 import { ProductImage } from "@/components/product-image";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -17,6 +17,7 @@ export default function CartPage() {
   const [needsLogin, setNeedsLogin] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [zone, setZone] = useState<"inside_dhaka" | "outside_dhaka">("inside_dhaka");
 
   useEffect(() => {
     let cancelled = false;
@@ -109,7 +110,10 @@ export default function CartPage() {
   }
 
   const itemCount = cart ? cart.items.reduce((sum, item) => sum + item.quantity, 0) : 0;
-  const freeDeliveryGap = cart ? Math.max(0, 50000 - Number(cart.subtotal)) : 0;
+  const zoneRates = cart?.deliveryZones ?? { insideDhaka: 80, outsideDhaka: 130 };
+  const deliveryFee =
+    cart && cart.items.length > 0 ? (zone === "inside_dhaka" ? zoneRates.insideDhaka : zoneRates.outsideDhaka) : 0;
+  const estimatedTotal = Number(cart?.subtotal ?? 0) + deliveryFee;
 
   return (
     <main className="container-page py-8 sm:py-10">
@@ -240,21 +244,42 @@ export default function CartPage() {
                     <dt className="text-muted-foreground">Subtotal</dt>
                     <dd className="price text-base">{formatBDT(cart.subtotal)}</dd>
                   </div>
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-muted-foreground">Delivery</dt>
-                    <dd className="font-semibold text-foreground">{Number(cart.deliveryFee) === 0 ? "Free" : formatBDT(cart.deliveryFee)}</dd>
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <dt className="text-muted-foreground">Delivery area</dt>
+                    <dd className="flex gap-1.5" role="group" aria-label="Delivery area estimate">
+                      {(
+                        [
+                          ["inside_dhaka", `Inside Dhaka ৳${zoneRates.insideDhaka}`],
+                          ["outside_dhaka", `Outside ৳${zoneRates.outsideDhaka}`],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={zone === id}
+                          onClick={() => setZone(id)}
+                          className={cn(
+                            "rounded-[var(--radius-chip)] border px-2 py-1 text-[11px] font-semibold transition-colors",
+                            zone === id
+                              ? "border-primary bg-primary-soft text-primary-ink"
+                              : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </dd>
                   </div>
-                  {freeDeliveryGap > 0 ? (
-                    <p className="rounded-[var(--radius-control)] bg-surface-2 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                      Add <span className="font-mono font-semibold text-foreground">{formatBDT(freeDeliveryGap)}</span> more to get free delivery.
-                    </p>
-                  ) : null}
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted-foreground">Delivery ({zone === "inside_dhaka" ? "Inside Dhaka" : "Outside Dhaka"})</dt>
+                    <dd className="font-semibold text-foreground">{formatBDT(deliveryFee)}</dd>
+                  </div>
                   <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-border pt-3">
                     <dt className="font-semibold">Total</dt>
-                    <dd className="price text-2xl">{formatBDT(cart.total)}</dd>
+                    <dd className="price text-2xl">{formatBDT(estimatedTotal)}</dd>
                   </div>
                 </dl>
-                <Link href="/checkout" className={buttonVariants({ size: "lg", className: "mt-4 w-full" })}>
+                <Link href={`/checkout?zone=${zone}`} className={buttonVariants({ size: "lg", className: "mt-4 w-full" })}>
                   Proceed to checkout
                   <ArrowRight aria-hidden="true" />
                 </Link>
@@ -266,7 +291,11 @@ export default function CartPage() {
               <ul className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-border bg-surface-2/50 p-4 text-xs leading-relaxed text-muted-foreground">
                 <li className="flex items-start gap-2.5">
                   <Truck className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />
-                  Flat ৳60 delivery; free on orders over ৳50,000. Delivered across Bangladesh.
+                  Inside Dhaka ৳80 · Outside Dhaka ৳130. Delivered across Bangladesh.
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <Banknote className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />
+                  Cash on Delivery available — pay when your order arrives.
                 </li>
                 <li className="flex items-start gap-2.5">
                   <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />

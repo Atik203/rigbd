@@ -185,7 +185,7 @@ export function HeaderShell({ user, apiCategories, cartCount, topStrip }: Header
                 <span className="truncate">{strip.title}</span>
               </Link>
             ) : (
-              <span className="truncate">Free delivery on orders over ৳50,000</span>
+              <span className="truncate">Inside Dhaka ৳80 · Outside Dhaka ৳130 · Cash on Delivery available</span>
             )}
           </div>
           <nav aria-label="Store information" className="hidden shrink-0 items-center gap-5 text-chrome-muted sm:flex">

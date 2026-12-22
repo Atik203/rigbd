@@ -3,33 +3,79 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import {
+  Banknote,
+  Check,
+  CircleAlert,
+  CreditCard,
+  Download,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Truck,
+} from "lucide-react";
 
 import { ProductImage } from "@/components/product-image";
-import { Button } from "@/components/ui/button";
-import { apiClient, statusBadgeClass, type OrderView, type SubOrderView } from "@/lib/api";
+import { StripePaymentForm } from "@/components/stripe-payment-form";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { apiClient, type CartResult, type OrderView, type PaymentResult } from "@/lib/api";
+import { emitCartChange } from "@/lib/cart-events";
 import { formatBDT } from "@/lib/format";
+import { formatDhakaDateTime } from "@/lib/offers";
+import { cn } from "@/lib/utils";
 
-const STEPS = ["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered"];
+const STEPS = ["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered"] as const;
+const STEP_LABELS: Record<(typeof STEPS)[number], string> = {
+  placed: "Order placed",
+  confirmed: "Confirmed",
+  packed: "Packed",
+  shipped: "Shipped",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+};
 
-function Timeline({ sub }: { sub: SubOrderView }) {
-  if (sub.status === "cancelled") {
-    return <span className={statusBadgeClass("cancelled")}>cancelled</span>;
+function isCod(order: OrderView): boolean {
+  return order.payment_method === "cod" || order.payment_provider === "cod";
+}
+
+function allCancelled(order: OrderView): boolean {
+  return order.sub_orders.length > 0 && order.sub_orders.every((s) => s.status === "cancelled");
+}
+
+function paymentBadge(order: OrderView): { tone: NonNullable<BadgeProps["tone"]>; label: string } {
+  if (order.payment_status === "refunded") return { tone: "neutral", label: "Refunded" };
+  if (order.payment_status === "unpaid" && allCancelled(order)) return { tone: "neutral", label: "No payment taken" };
+  if (isCod(order)) {
+    if (order.payment_status === "paid") return { tone: "success", label: "Paid · Cash on Delivery" };
+    return { tone: "copper", label: "Cash on Delivery" };
   }
-  const idx = STEPS.indexOf(sub.status);
-  return (
-    <div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full bg-success transition-[width]"
-          style={{ width: `${Math.max(8, ((idx + 1) / STEPS.length) * 100)}%` }}
-        />
-      </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {STEPS.slice(0, idx + 1).join(" → ")}
-        {sub.tracking_code ? ` · ${sub.courier ?? "Courier"} ${sub.tracking_code}` : ""}
-      </p>
-    </div>
-  );
+  if (order.payment_status === "paid") return { tone: "success", label: "Paid" };
+  if (order.payment_status === "failed") return { tone: "danger", label: "Payment failed" };
+  return { tone: "warning", label: "Payment pending" };
+}
+
+function overallStatus(order: OrderView): { label: string; tone: NonNullable<BadgeProps["tone"]> } {
+  const statuses = order.sub_orders.map((s) => s.status);
+  if (!statuses.length) return { label: "Placed", tone: "neutral" };
+  if (statuses.every((s) => s === "cancelled")) return { label: "Cancelled", tone: "danger" };
+  if (statuses.every((s) => s === "delivered" || s === "cancelled")) return { label: "Completed", tone: "success" };
+  if (statuses.some((s) => s === "shipped" || s === "out_for_delivery")) return { label: "In transit", tone: "info" };
+  if (statuses.some((s) => s === "packed" || s === "confirmed")) return { label: "Processing", tone: "copper" };
+  return { label: "Placed", tone: "warning" };
+}
+
+function shipTone(status: string): NonNullable<BadgeProps["tone"]> {
+  if (status === "delivered") return "success";
+  if (status === "cancelled") return "danger";
+  if (status === "placed") return "warning";
+  if (status === "shipped" || status === "out_for_delivery") return "info";
+  return "copper";
+}
+
+function zoneLabel(zone: string | undefined): string {
+  return zone === "outside_dhaka" ? "Outside Dhaka" : "Inside Dhaka";
 }
 
 export default function OrderDetailPage() {
@@ -37,13 +83,29 @@ export default function OrderDetailPage() {
   const router = useRouter();
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncTimedOut, setSyncTimedOut] = useState(false);
+  const [placedParam, setPlacedParam] = useState<string | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [buyingAgain, setBuyingAgain] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payLoading, setPayLoading] = useState(false);
+  const [payResult, setPayResult] = useState<PaymentResult | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [payingMock, setPayingMock] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
     let attempts = 0;
+    const placed = new URLSearchParams(window.location.search).get("placed");
+    const placedTimer = window.setTimeout(() => {
+      if (!cancelled && placed) setPlacedParam(placed);
+    }, 0);
 
     async function load(withSync: boolean) {
       try {
@@ -53,16 +115,21 @@ export default function OrderDetailPage() {
         if (cancelled) return;
         setOrder(data.order);
         setError(null);
-        const awaitingStripe =
-          data.order.payment_status === "unpaid" && data.order.payment_provider === "stripe";
-        if (awaitingStripe && attempts < 20) {
+        const fullyCancelled =
+          data.order.sub_orders.length > 0 && data.order.sub_orders.every((s) => s.status === "cancelled");
+        const awaitingOnline =
+          data.order.payment_status === "unpaid" &&
+          data.order.payment_provider !== "cod" &&
+          data.order.payment_method !== "cod" &&
+          !fullyCancelled;
+        if (awaitingOnline && attempts < 4) {
           attempts += 1;
           setSyncing(true);
-          // Re-check directly with Stripe for the first few beats, then fall
-          // back to polling the order while the webhook catches up.
+          setSyncTimedOut(false);
           timer = window.setTimeout(() => void load(attempts <= 2), attempts <= 2 ? 1500 : 3000);
         } else {
           setSyncing(false);
+          setSyncTimedOut(awaitingOnline);
         }
       } catch (err) {
         if (!cancelled) {
@@ -75,104 +142,536 @@ export default function OrderDetailPage() {
     void load(true);
     return () => {
       cancelled = true;
+      window.clearTimeout(placedTimer);
       if (timer) window.clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, reloadKey]);
 
-  async function cancel() {
+  async function startPayment() {
+    if (payLoading) return;
+    setPayLoading(true);
+    setPayError(null);
+    setPayOpen(true);
+    setPayResult(null);
+    try {
+      const data = await apiClient<{ order: OrderView; payment: PaymentResult | null }>(`/api/v1/orders/${id}/pay`, {
+        method: "POST",
+      });
+      setOrder(data.order);
+      if (!data.payment) {
+        setPayOpen(false);
+        if (data.order.payment_status === "paid") setActionNotice("Payment received — your order is confirmed.");
+        return;
+      }
+      setPayResult(data.payment);
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Could not start payment");
+    } finally {
+      setPayLoading(false);
+    }
+  }
+
+  async function confirmMockPayment() {
+    if (payingMock) return;
+    setPayingMock(true);
+    setPayError(null);
+    try {
+      const data = await apiClient<{ order: OrderView }>("/api/v1/payments/mock/confirm", {
+        method: "POST",
+        body: JSON.stringify({ orderId: order?.id ?? id }),
+      });
+      setOrder(data.order);
+      setPayOpen(false);
+      setPayResult(null);
+      setActionNotice("Payment received — your order is confirmed.");
+      router.refresh();
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Mock payment failed");
+    } finally {
+      setPayingMock(false);
+    }
+  }
+
+  async function checkPayment() {
+    setSyncing(true);
+    setActionNotice(null);
+    try {
+      const data = await apiClient<{ order: OrderView }>(`/api/v1/orders/${id}/sync-payment`, { method: "POST" });
+      setOrder(data.order);
+      const pending = data.order.payment_status === "unpaid";
+      setSyncTimedOut(pending);
+      setActionNotice(pending ? "Payment is still pending. If you were charged, it may take a moment — check again shortly." : "Payment confirmed.");
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : "Could not check payment");
+      setSyncTimedOut(true);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function cancelOrder() {
+    if (busy) return;
     setBusy(true);
-    setError(null);
+    setCancelError(null);
     try {
       const data = await apiClient<{ order: OrderView }>(`/api/v1/orders/${id}/cancel`, { method: "POST" });
       setOrder(data.order);
+      setCancelOpen(false);
+      setActionNotice("Order cancelled. Any items reserved for it have been returned to stock.");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Cancel failed");
+      setCancelError(err instanceof Error ? err.message : "Could not cancel order");
     } finally {
       setBusy(false);
     }
   }
 
+  async function buyAgain() {
+    if (!order || buyingAgain) return;
+    setBuyingAgain(true);
+    setActionNotice(null);
+    try {
+      let lastCart: CartResult | null = null;
+      let added = 0;
+      for (const sub of order.sub_orders) {
+        for (const item of sub.items) {
+          if (!item.product_id) continue;
+          try {
+            const data = await apiClient<{ cart: CartResult }>("/api/v1/cart/items", {
+              method: "POST",
+              body: JSON.stringify({ productId: item.product_id, quantity: item.quantity }),
+            });
+            lastCart = data.cart;
+            added += 1;
+          } catch {
+            // Skip items that are no longer available.
+          }
+        }
+      }
+      if (lastCart) emitCartChange(lastCart);
+      if (added === 0) {
+        setActionNotice("These items are no longer available to reorder.");
+      } else {
+        router.push("/cart");
+      }
+    } finally {
+      setBuyingAgain(false);
+    }
+  }
+
   if (error && !order) {
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
-        <p className="text-muted-foreground">{error}</p>
-        <Link href="/orders" className="mt-2 inline-block underline">Back to orders</Link>
+      <main className="container-page py-14 sm:py-20">
+        <div className="mx-auto max-w-lg rounded-[var(--radius-panel)] border border-border bg-surface-1 p-8 text-center">
+          <span className="mx-auto grid size-12 place-items-center rounded-full border-2 border-destructive bg-destructive-soft text-destructive">
+            <CircleAlert className="size-5" aria-hidden="true" />
+          </span>
+          <h1 className="mt-4 font-display text-3xl leading-none">We couldn&apos;t load this order</h1>
+          <p role="alert" className="mt-2 text-sm text-muted-foreground">
+            {error}
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button type="button" variant="primary" onClick={() => { setError(null); setOrder(null); setReloadKey((k) => k + 1); }}>
+              Try again
+            </Button>
+            <Link href="/orders?next=/orders" className={buttonVariants({ variant: "outline" })}>
+              All orders
+            </Link>
+          </div>
+        </div>
       </main>
     );
   }
 
   if (!order) {
-    return <main className="mx-auto w-full max-w-3xl px-4 py-16 text-muted-foreground">Loading order…</main>;
+    return (
+      <main className="container-page py-8 sm:py-10" aria-busy="true">
+        <div className="h-4 w-40 animate-pulse rounded bg-surface-2" />
+        <div className="mt-4 h-10 w-72 max-w-full animate-pulse rounded bg-surface-2" />
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex flex-col gap-4">
+            <div className="h-64 animate-pulse rounded-[var(--radius-panel)] bg-surface-2" />
+          </div>
+          <div className="h-72 animate-pulse rounded-[var(--radius-panel)] bg-surface-2" />
+        </div>
+        <p className="sr-only" role="status">Loading order…</p>
+      </main>
+    );
   }
 
+  const pay = paymentBadge(order);
+  const overall = overallStatus(order);
+  const cod = isCod(order);
+  const cancelledOrder = allCancelled(order);
   const canCancel = order.sub_orders.every((s) => ["placed", "confirmed"].includes(s.status));
-  const address = order.shipping_address as Record<string, unknown>;
+  const address = order.shipping_address ?? {};
+  const recipient = String(address.full_name ?? address.fullName ?? "");
+  const phone = String(address.phone ?? "");
+  const street = String(address.street ?? "");
+  const city = String(address.city ?? "");
+  const district = address.district ? String(address.district) : "";
+  const postal = address.postal_code ?? address.postalCode;
+  const awaitingOnline = order.payment_status === "unpaid" && !cod && !cancelledOrder;
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <Link href="/orders" className="text-sm underline">← All orders</Link>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-display text-3xl tracking-tight sm:text-4xl">{order.order_number}</h1>
-        <span className={statusBadgeClass(order.payment_status)}>{order.payment_status}</span>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Placed {new Date(order.created_at).toLocaleString()}
-        {order.paid_at ? ` · Paid ${new Date(order.paid_at).toLocaleString()}` : ""}
-        {order.payment_provider ? ` · via ${order.payment_provider}` : ""}
-      </p>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Deliver to: {String(address.full_name ?? address.fullName ?? "")} · {String(address.phone ?? "")} ·{" "}
-        {String(address.street ?? "")}, {String(address.city ?? "")}
-        {address.district ? `, ${String(address.district)}` : ""}
-      </p>
-      {syncing && order.payment_status === "unpaid" && order.payment_provider === "stripe" ? (
-        <p role="status" className="mt-3 rounded-[var(--radius)] border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
-          Confirming your payment with Stripe… this usually takes a few seconds.
-        </p>
-      ) : null}
+    <main className="container-page py-8 sm:py-10">
+      <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
+        <Link href="/" className="hover:text-foreground">
+          Home
+        </Link>
+        <span className="mx-1.5">/</span>
+        <Link href="/orders" className="hover:text-foreground">
+          My orders
+        </Link>
+        <span className="mx-1.5">/</span>
+        <span className="text-foreground">{order.order_number}</span>
+      </nav>
 
-      <div className="mt-6 flex flex-col gap-4">
-        {order.sub_orders.map((sub) => (
-          <section key={sub.id} className="rounded-[var(--radius)] border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">
-                {order.sub_orders.length > 1
-                  ? `RigBd shipment ${order.sub_orders.findIndex((s) => s.id === sub.id) + 1}`
-                  : "RigBd"}
-              </h2>
-              <span className={statusBadgeClass(sub.status)}>{sub.status}</span>
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-4xl leading-none tracking-tight sm:text-5xl">Order {order.order_number}</h1>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <Badge tone={pay.tone} variant="soft" dot>
+              {pay.label}
+            </Badge>
+            <Badge tone={overall.tone} variant="soft">
+              {overall.label}
+            </Badge>
+            <span className="text-xs text-muted-foreground">Placed {formatDhakaDateTime(order.created_at)}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {awaitingOnline ? (
+            <Button type="button" variant="primary" size="sm" onClick={startPayment} disabled={payLoading}>
+              <CreditCard aria-hidden="true" />
+              {payLoading ? "Preparing…" : "Pay now"}
+            </Button>
+          ) : null}
+          <a href={`/api/v1/orders/${order.id}/invoice`} download className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Download aria-hidden="true" />
+            Invoice PDF
+          </a>
+          <Button type="button" variant="outline" size="sm" onClick={buyAgain} disabled={buyingAgain}>
+            <RotateCcw aria-hidden="true" />
+            {buyingAgain ? "Adding…" : "Buy again"}
+          </Button>
+        </div>
+      </div>
+
+      {/* Contextual banners */}
+      <div className="mt-5 flex flex-col gap-2" aria-live="polite">
+        {placedParam === "cod" && cod && order.payment_status === "unpaid" && !order.sub_orders.every((s) => s.status === "cancelled") ? (
+          <div className="flex items-start gap-3 rounded-[var(--radius-panel)] border border-success/40 bg-success-soft px-4 py-3.5 text-sm text-success">
+            <Check className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Order placed successfully — pay on delivery.</p>
+              <p className="mt-0.5 text-foreground/80">
+                Keep <strong>{formatBDT(order.total)}</strong> ready in cash for the delivery rider. We&apos;ll confirm your order shortly.
+              </p>
             </div>
-            <div className="mt-3">
-              <Timeline sub={sub} />
+          </div>
+        ) : null}
+        {placedParam === "1" && order.payment_status === "paid" ? (
+          <div className="flex items-start gap-3 rounded-[var(--radius-panel)] border border-success/40 bg-success-soft px-4 py-3.5 text-sm text-success">
+            <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Payment received — your order is confirmed.</p>
+              <p className="mt-0.5 text-foreground/80">We&apos;ll notify you when it is packed and shipped.</p>
             </div>
-            <ul className="mt-4 flex flex-col gap-2">
-              {sub.items.map((item) => (
-                <li key={item.id} className="flex items-center gap-3 text-sm">
-                  <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-[var(--radius)] border border-foreground/15 bg-white">
-                    <ProductImage src={item.image_snapshot} alt={item.name_snapshot} sizes="48px" className="object-contain p-0.5" compact />
+          </div>
+        ) : null}
+        {awaitingOnline ? (
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border px-4 py-3 text-sm",
+              syncTimedOut || !syncing ? "border-warning/50 bg-warning-soft text-foreground" : "border-primary/40 bg-primary-soft/50 text-foreground",
+            )}
+          >
+            <span className="flex items-start gap-2.5">
+              <RefreshCw className={cn("mt-0.5 size-4 shrink-0 text-primary-ink", syncing && "animate-spin")} aria-hidden="true" />
+              {syncing
+                ? "Confirming your payment with Stripe… this usually takes a few seconds."
+                : order.payment_status === "failed"
+                  ? "Your last payment attempt did not complete. You can try paying again below."
+                  : "Payment is pending for this order. Complete it now to confirm your order."}
+            </span>
+            {!syncing ? (
+              <span className="flex flex-wrap gap-2">
+                {!payOpen ? (
+                  <Button type="button" variant="primary" size="sm" onClick={startPayment} disabled={payLoading}>
+                    <CreditCard aria-hidden="true" /> Pay now
+                  </Button>
+                ) : null}
+                {syncTimedOut ? (
+                  <Button type="button" variant="outline" size="sm" onClick={checkPayment}>
+                    Check payment
+                  </Button>
+                ) : null}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {actionNotice ? (
+          <p role="status" className="rounded-[var(--radius-card)] border border-border bg-surface-2/60 px-4 py-2.5 text-sm text-foreground">
+            {actionNotice}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        <div className="flex flex-col gap-4">
+          {awaitingOnline && payOpen ? (
+            <section className="rounded-[var(--radius-panel)] border border-primary/40 bg-surface-1 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-2xl leading-none">Complete payment</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Pay <strong className="text-foreground">{formatBDT(order.total)}</strong> securely by card to confirm order {order.order_number}.
+                  </p>
+                </div>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPayOpen(false)} disabled={payLoading}>
+                  Close
+                </Button>
+              </div>
+              <div className="mt-4">
+                {payLoading ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Preparing secure payment…
+                  </p>
+                ) : null}
+                {payError ? (
+                  <p role="alert" className="rounded-[var(--radius-card)] border border-destructive/40 bg-destructive-soft px-3 py-2 text-sm font-medium text-destructive">
+                    {payError}
+                  </p>
+                ) : null}
+                {payResult?.provider === "stripe" && payResult.clientSecret ? (
+                  <StripePaymentForm
+                    publishableKey={payResult.publishableKey}
+                    clientSecret={payResult.clientSecret}
+                    orderId={order.id}
+                  />
+                ) : null}
+                {payResult?.provider === "mock" ? (
+                  <div className="rounded-[var(--radius-card)] border border-border p-4">
+                    <p className="text-sm text-muted-foreground">
+                      Card payments are not configured on this deployment. Confirm below to mark the order paid.
+                    </p>
+                    <Button type="button" className="mt-3" size="lg" onClick={confirmMockPayment} disabled={payingMock}>
+                      {payingMock ? "Confirming…" : `Confirm payment of ${formatBDT(order.total)}`}
+                    </Button>
                   </div>
-                  <span className="flex-1">{item.name_snapshot} × {item.quantity}</span>
-                  <span className="font-medium">{formatBDT(Number(item.price_snapshot) * item.quantity)}</span>
-                </li>
-              ))}
-            </ul>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {order.sub_orders.map((sub, subIndex) => {
+            const currentIdx = STEPS.indexOf(sub.status as (typeof STEPS)[number]);
+            const cancelled = sub.status === "cancelled";
+            return (
+              <section key={sub.id} className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 font-display text-2xl leading-none">
+                    <Truck className="size-5 text-primary-ink" aria-hidden="true" />
+                    {order.sub_orders.length > 1 ? `Shipment ${subIndex + 1} of ${order.sub_orders.length}` : "Delivery"}
+                  </h2>
+                  <Badge tone={shipTone(sub.status)} variant="soft" dot className="capitalize">
+                    {sub.status.replaceAll("_", " ")}
+                  </Badge>
+                </div>
+
+                {cancelled ? (
+                  <p className="mt-4 rounded-[var(--radius-card)] border border-destructive/40 bg-destructive-soft px-4 py-3 text-sm text-destructive">
+                    This shipment was cancelled.
+                    {order.payment_status === "refunded" ? " Your payment has been marked for refund." : " Items have been returned to stock."}
+                  </p>
+                ) : (
+                  <ol className="mt-5">
+                    {STEPS.map((step, i) => {
+                      const done = currentIdx >= i;
+                      const current = currentIdx === i;
+                      return (
+                        <li key={step} className="flex gap-3">
+                          <div className="flex flex-col items-center">
+                            <span
+                              className={cn(
+                                "grid size-6 shrink-0 place-items-center rounded-full border-2 text-[10px] font-bold",
+                                done ? "border-success bg-success text-white" : "border-border bg-surface-1 text-muted-foreground",
+                                current && "ring-4 ring-success/15",
+                              )}
+                              aria-hidden="true"
+                            >
+                              {done ? <Check className="size-3.5" /> : i + 1}
+                            </span>
+                            {i < STEPS.length - 1 ? (
+                              <span className={cn("my-0.5 w-0.5 flex-1", currentIdx > i ? "bg-success" : "bg-border")} aria-hidden="true" />
+                            ) : null}
+                          </div>
+                          <div className={cn("min-w-0 flex-1", i < STEPS.length - 1 && "pb-4")}>
+                            <p className={cn("text-sm leading-none", done ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                              {STEP_LABELS[step]}
+                              {current ? <span className="sr-only"> (current status)</span> : null}
+                            </p>
+                            {current ? (
+                              <p className="mt-1.5 text-xs text-muted-foreground">
+                                Current status · updated {formatDhakaDateTime(sub.updated_at ?? sub.created_at)}
+                              </p>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+
+                {sub.courier || sub.tracking_code ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-border bg-surface-2/50 px-3.5 py-2.5 text-sm">
+                    <span className="flex items-center gap-2">
+                      <Truck className="size-4 text-primary-ink" aria-hidden="true" />
+                      <span className="text-muted-foreground">Courier</span>
+                      <strong>{sub.courier ?? "RigBd Delivery"}</strong>
+                    </span>
+                    {sub.tracking_code ? (
+                      <span>
+                        <span className="text-muted-foreground">Tracking code </span>
+                        <strong className="font-mono">{sub.tracking_code}</strong>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <ul className="mt-5 divide-y divide-border border-t border-border">
+                  {sub.items.map((item) => (
+                    <li key={item.id} className="flex items-center gap-3 py-3 text-sm">
+                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-card)] border border-border bg-white">
+                        <ProductImage src={item.image_snapshot} alt={item.name_snapshot} sizes="56px" className="object-contain p-1" compact />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium leading-snug">{item.name_snapshot}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Qty {item.quantity} · {formatBDT(Number(item.price_snapshot))} each
+                        </p>
+                      </div>
+                      <span className="price shrink-0 text-sm">{formatBDT(Number(item.price_snapshot) * item.quantity)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+
+          {canCancel ? (
+            <section className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
+              {!cancelOpen ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl leading-none">Need to cancel?</h2>
+                    <p className="mt-1 text-xs text-muted-foreground">You can cancel while the order is still being prepared.</p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" className="text-destructive" onClick={() => { setCancelOpen(true); setCancelError(null); }}>
+                    Cancel order
+                  </Button>
+                </div>
+              ) : (
+                <div role="alertdialog" aria-labelledby="cancel-title" className="flex flex-col gap-3">
+                  <div>
+                    <h2 id="cancel-title" className="font-display text-xl leading-none">Cancel this order?</h2>
+                    <p className="mt-1.5 text-sm text-muted-foreground">
+                      Items return to stock immediately.{" "}
+                      {cod
+                        ? "No payment was taken for this Cash on Delivery order."
+                        : order.payment_status === "paid"
+                          ? "Your paid amount will be marked for refund to the original payment method."
+                          : "No payment has been taken yet."}
+                    </p>
+                  </div>
+                  {cancelError ? (
+                    <p role="alert" className="text-sm font-medium text-destructive">
+                      {cancelError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" size="sm" className="text-destructive" disabled={busy} onClick={cancelOrder}>
+                      {busy ? "Cancelling…" : "Yes, cancel order"}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setCancelOpen(false)}>
+                      Keep order
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : null}
+        </div>
+
+        <aside className="flex flex-col gap-3 lg:sticky lg:top-[calc(var(--site-header-h)+20px)]">
+          <section className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
+            <h2 className="font-display text-2xl leading-none">Order summary</h2>
+            <dl className="mt-4 flex flex-col gap-2 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Subtotal</dt>
+                <dd className="price text-base">{formatBDT(order.subtotal)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Delivery ({zoneLabel(order.delivery_zone)})</dt>
+                <dd className="font-semibold">{formatBDT(order.delivery_fee)}</dd>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-border pt-3">
+                <dt className="font-semibold">Total</dt>
+                <dd className="price text-2xl">{formatBDT(order.total)}</dd>
+              </div>
+            </dl>
+            <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface-2/50 p-3 text-xs leading-relaxed text-muted-foreground">
+              <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                {cod ? <Banknote className="size-4 text-primary-ink" aria-hidden="true" /> : <ShieldCheck className="size-4 text-primary-ink" aria-hidden="true" />}
+                {cod ? "Cash on Delivery" : "Card payment (Stripe)"}
+              </p>
+              {cod
+                ? order.payment_status === "paid"
+                  ? <p>Collected on delivery. Thank you!</p>
+                  : <p>Pay <strong className="text-foreground">{formatBDT(order.total)}</strong> in cash to the delivery rider when your order arrives.</p>
+                : order.payment_status === "paid"
+                  ? <p>Paid {order.paid_at ? formatDhakaDateTime(order.paid_at) : ""}{order.payment_ref ? ` · Ref ${order.payment_ref}` : ""}</p>
+                  : order.payment_status === "refunded"
+                    ? <p>Payment refunded to your original payment method.</p>
+                    : cancelledOrder
+                      ? <p>No payment was taken for this cancelled order.</p>
+                      : (
+                        <div className="flex flex-col gap-2">
+                          <p>
+                            {order.payment_status === "failed"
+                              ? "Your last payment attempt failed. You can try again safely."
+                              : "Payment is pending for this order. Complete it securely with Stripe."}
+                          </p>
+                          <Button type="button" variant="primary" size="sm" onClick={startPayment} disabled={payLoading}>
+                            <CreditCard aria-hidden="true" />
+                            {payLoading ? "Preparing…" : `Pay now · ${formatBDT(order.total)}`}
+                          </Button>
+                        </div>
+                      )}
+            </div>
           </section>
-        ))}
+
+          <section className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
+            <h2 className="flex items-center gap-2 font-display text-2xl leading-none">
+              <MapPin className="size-5 text-primary-ink" aria-hidden="true" />
+              Delivery address
+            </h2>
+            <div className="mt-3 text-sm leading-relaxed">
+              <p className="font-semibold">{recipient || "Customer"}</p>
+              {phone ? <p className="text-muted-foreground">{phone}</p> : null}
+              <p className="mt-1 text-muted-foreground">
+                {[street, city, district, postal ? String(postal) : ""].filter(Boolean).join(", ") || "No address on file"}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{zoneLabel(order.delivery_zone)} delivery</p>
+            </div>
+          </section>
+
+          <Link href="/orders" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full")}>
+            ← Back to all orders
+          </Link>
+        </aside>
       </div>
-
-      <dl className="mt-6 flex max-w-sm flex-col gap-1 rounded-[var(--radius)] border p-4 text-sm">
-        <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatBDT(order.subtotal)}</dd></div>
-        <div className="flex justify-between"><dt>Delivery</dt><dd>{formatBDT(order.delivery_fee)}</dd></div>
-        <div className="flex justify-between border-t pt-2 text-base font-bold"><dt>Total</dt><dd>{formatBDT(order.total)}</dd></div>
-      </dl>
-
-      {error ? <p className="mt-4 text-sm text-destructive">{error}</p> : null}
-      {canCancel ? (
-        <Button variant="outline" className="mt-6 text-destructive" disabled={busy} onClick={cancel}>
-          {busy ? "Cancelling…" : "Cancel order"}
-        </Button>
-      ) : null}
     </main>
   );
 }

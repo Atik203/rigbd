@@ -65,6 +65,21 @@ function FulfilmentCard({ sub, onUpdated }: { sub: AdminFulfilment; onUpdated: (
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  function isCod(sub: AdminFulfilment): boolean {
+    return sub.order_payment_method === "cod" || sub.order_payment_provider === "cod";
+  }
+
+  function paymentLabel(sub: AdminFulfilment): string {
+    const status = sub.order_payment_status;
+    if (sub.status === "cancelled" && status !== "paid") return "No payment taken";
+    if (isCod(sub)) {
+      if (status === "paid") return "Paid (COD)";
+      if (status === "refunded") return "Refunded";
+      return "COD · collect on delivery";
+    }
+    return status;
+  }
+
   const nextOptions = NEXT[sub.status] ?? [];
   const address = sub.shipping_address ?? {};
   const recipient = text(address.full_name ?? address.fullName) || sub.buyer_name;
@@ -107,14 +122,27 @@ function FulfilmentCard({ sub, onUpdated }: { sub: AdminFulfilment; onUpdated: (
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-mono text-sm font-bold">{sub.order_number}</h2>
-            <StatusPill tone={paymentTone(sub.order_payment_status)}>{sub.order_payment_status}</StatusPill>
+            <StatusPill
+              tone={
+                sub.status === "cancelled" && sub.order_payment_status !== "paid"
+                  ? "neutral"
+                  : paymentTone(sub.order_payment_status)
+              }
+            >
+              {paymentLabel(sub)}
+            </StatusPill>
             <StatusPill tone={fulfilmentTone(sub.status)}>{STATUS_LABEL[sub.status] ?? sub.status}</StatusPill>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {sub.buyer_name} · {sub.buyer_email} · placed {formatDhakaDateTime(sub.order_created_at)}
           </p>
         </div>
-        <p className="price shrink-0 text-lg">{formatBDT(sub.order_total)}</p>
+        <div className="text-right">
+          <p className="price text-lg">{formatBDT(sub.order_total)}</p>
+          {isCod(sub) && sub.order_payment_status !== "paid" ? (
+            <p className="mt-0.5 text-xs font-semibold text-primary-ink">Collect cash on delivery</p>
+          ) : null}
+        </div>
       </header>
 
       <div className="grid gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_260px]">
@@ -140,11 +168,12 @@ function FulfilmentCard({ sub, onUpdated }: { sub: AdminFulfilment; onUpdated: (
             <p className="text-muted-foreground">
               {[street, city, district, postal].filter(Boolean).join(", ") || "No address on file"}
             </p>
-            {phone ? (
-              <p className="mt-1 flex items-center gap-1.5 text-muted-foreground">
-                <Phone className="size-3.5" aria-hidden="true" /> {phone}
-              </p>
-            ) : null}
+            <p className="mt-1 flex items-center gap-1.5 text-muted-foreground">
+              <Phone className="size-3.5" aria-hidden="true" /> {phone || "No phone on file"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {sub.order_delivery_zone === "outside_dhaka" ? "Outside Dhaka" : "Inside Dhaka"} delivery
+            </p>
           </div>
         </div>
 
