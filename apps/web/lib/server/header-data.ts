@@ -28,8 +28,8 @@ export async function getHeaderData(): Promise<HeaderData> {
   let cartCount = 0;
   if (sessionResult.user && cookie) {
     try {
-      const cart = await apiServer<CartResult>("/api/v1/cart", withCookie(cookie));
-      cartCount = (cart.items ?? []).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+      const data = await apiServer<{ cart: CartResult }>("/api/v1/cart", withCookie(cookie));
+      cartCount = (data.cart?.items ?? []).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
     } catch {
       cartCount = 0;
     }

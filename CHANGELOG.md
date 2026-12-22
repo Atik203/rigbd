@@ -20,6 +20,7 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 - API DB access serializes statements per process (`apps/api/src/db.ts`, one connection) so Supavisor's transaction pooler never hangs on pipelined statements under concurrent requests; verified 12 concurrent requests in ~1.6s (previously timed out).
 - Vercel API build compiles `@rigbd/shared` before tracing the serverless function; production and preview deployments use `production`/`main` respectively (Vercel production branch switched from `main` to `production`; `main` kept in sync).
+- Cart and checkout pages loaded forever because `GET /api/v1/cart` returned the cart directly while both pages expected `{ cart }`. The endpoint now returns `{ cart }` consistently (with PATCH/DELETE/POST), the header cart counter reads it correctly, and the cart page was rebuilt in the new design with quantity/remove actions, free-delivery progress and live header badge sync.
 - Accessibility audit fixes: visible focus indicator on desktop search and quantity inputs; distinct Build Advisor CTA labels. `check_ui` on home, catalog, GPU/monitor/keyboard PDPs: 0 issues, 0px overflow, 0 focus gaps (remaining console entries are external hotlink 403s).
 - `docs/PROMPTS.md` trimmed to core project prompts with a single refined `Prompt` column.
 

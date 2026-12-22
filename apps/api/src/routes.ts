@@ -690,7 +690,7 @@ export function registerRoutes(app: Express): void {
   }
 
   app.get("/api/v1/cart", requireAuth, wrap(async (req, res) => {
-    ok(res, await cartFor(req.user!.id));
+    ok(res, { cart: await cartFor(req.user!.id) });
   }));
 
   app.post("/api/v1/cart/items", requireAuth, wrap(async (req, res) => {
