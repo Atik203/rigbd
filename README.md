@@ -5,9 +5,10 @@
 <div align="center">
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-rigbd--web.vercel.app-E0A43A?style=flat-square&logo=vercel&logoColor=white)](https://rigbd-web.vercel.app/)
-[![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/Atik203/rigbd/actions/workflows/ci.yml)
+[![CI](https://github.com/Atik203/rigbd/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/Atik203/rigbd/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3DA639?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-0C3B2C?style=flat-square)](CONTRIBUTING.md)
+[![GitHub stars](https://img.shields.io/github/stars/Atik203/rigbd?style=flat-square&logo=github)](https://github.com/Atik203/rigbd/stargazers)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
@@ -134,6 +135,12 @@
 **Design system**
 - "Solder-mask & silkscreen" v2 theme: cool silkscreen canvas, deep board-green bands, copper actions, Rajdhani numerals, PCB motifs, persistent light/dark toggle, reduced-motion support.
 
+**SEO & discoverability**
+- `app/robots.ts` serves `/robots.txt` (allows the storefront, blocks `/admin`, `/api/`, `/account/`, `/cart`, `/checkout`, `/orders`, `/login`, `/register`, `/seller/`) and `app/sitemap.ts` serves `/sitemap.xml` — **1,679 URLs**: home, catalog, PC Builder, Build Advisor, 20 departments and all 1,655 products, regenerated hourly (ISR) with a graceful fallback if the API is unavailable at build time.
+- Rich metadata via `metadataBase`, title templates and per-page `generateMetadata`: canonical URLs, keywords, Open Graph + Twitter cards (branded 1200×630 `og-cover.jpg` and 512×512 logo), and category-specific catalog titles/descriptions. Auth and transactional pages (`/login`, `/register`, `/cart`, `/checkout`, `/orders`, `/account/*`, `/admin/*`) are `noindex, nofollow`; private shared builds are excluded from indexing.
+- JSON-LD structured data: `Organization` + `WebSite` (with SearchAction) on the home page, `Product` (price, BDT currency, availability, SKU, seller, ratings, images) + `BreadcrumbList` on product pages, and `BreadcrumbList` on catalog and shared build pages.
+- Deterministic product ordering (`created_at`, `id` tie-breakers) keeps catalog pagination stable; optional `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` adds the Search Console meta tag; `NEXT_PUBLIC_SITE_URL` overrides the canonical origin (defaults to the production web URL).
+
 ## Architecture
 
 ```mermaid
@@ -192,9 +199,9 @@ flowchart LR
 rigbd/
 ├─ apps/
 │  ├─ web/                  Next.js 16 App Router storefront + admin console
-│  │  ├─ app/               catalog, product, build-advisor, cart, checkout, orders, admin
-│  │  ├─ components/        header, home hero, PDP + Spec Bench, admin shell, UI primitives
-│  │  └─ lib/               API client, catalog helpers, formatting, PDP models
+│  │  ├─ app/               catalog, product, build-advisor, pc-builder, build, cart, checkout, orders, admin, robots.ts, sitemap.ts
+│  │  ├─ components/        header, home hero, PDP + Spec Bench, catalog filters, builder, admin shell, UI primitives & toaster
+│  │  └─ lib/               API client, catalog filters, builder helpers, formatting, PDP models, SEO/JSON-LD helpers
 │  └─ api/                  Express API (Vercel serverless function)
 │     ├─ src/routes.ts      REST endpoints (auth, catalog, cart, checkout, orders, builds, admin)
 │     ├─ src/builds/        RigCheck rules, deterministic beam builder, unit tests
@@ -265,7 +272,7 @@ New Google users are created as `customer` with no local password; existing acco
 
 ## Demo accounts
 
-`pnpm seed` and `pnpm seed:team` create demo accounts from the `DEMO_*` keys in `.env.local` (local defaults are in `.env.example`). Passwords are read from the environment and are not published in this README.
+`pnpm seed` and `pnpm seed:team` create demo accounts from the `DEMO_*` keys in `.env.local` (`.env.example` ships placeholders — use unique strong passwords). Seed scripts read the passwords from the environment and refuse to run without them; no live passwords are stored in this repository or printed in this README.
 
 | Role | Email | Access |
 |---|---|---|
@@ -274,7 +281,7 @@ New Google users are created as `customer` with no local password; existing acco
 | Manager | `manager@rigbd.demo` | Staff access + dashboard, products, offers and banners |
 | Admin | `admin@rigbd.demo` | Everything + Team & roles (`/admin/users`) |
 
-The older `seller1..4@rigbd.demo` accounts were converted to internal `staff` accounts by the single-vendor role migration. RigBd has no external sellers.
+The older `seller1..4@rigbd.demo` accounts remain only as hidden internal inventory placeholders (the single-vendor role migration moved them to `staff`); they are seeded inactive with random passwords and cannot sign in. RigBd has no external sellers.
 
 ## API overview
 
@@ -390,16 +397,16 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 - **Branching** — `production` is the Vercel production branch for both projects; `main` is kept in sync with `production` (`git push origin production production:main`).
 - **Live** — storefront at <https://rigbd-web.vercel.app/>, API health at <https://rigbd-api.vercel.app/api/v1/health>.
 - **Pooler note** — keep `max: 1` and `serializeSql()` in `apps/api/src/db.ts` while the API connects through Supabase's transaction pooler.
-- **Pre-launch checklist** — rotate seeded demo credentials, replace hotlinked reference images with licensed assets in Supabase Storage, add `robots.ts`/`sitemap.ts`, and finish the returns/RMA + audit-log work in the roadmap.
+- **Pre-launch checklist** — seeded demo credentials were rotated after the repo went public (legacy staff deactivated, JWT secrets rotated; seed scripts now read `DEMO_*_PASSWORD` from `.env.local`), `robots.ts`/`sitemap.ts` + structured data are live; still to do: replace hotlinked reference images with licensed assets in Supabase Storage and finish the returns/RMA + audit-log work in the roadmap. Security features (secret scanning, push protection, Dependabot security updates, private vulnerability reporting) are enabled on GitHub.
 
 ## Roadmap
 
-**Overall blueprint completion: ~82%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
+**Overall blueprint completion: ~83%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
 
 | Horizon | Focus |
 |---|---|
 | ✅ Shipped | Single-vendor roles + team console, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2) |
-| 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); `robots.ts`/`sitemap.ts`, API integration tests, Playwright CI, demo video + submission pack |
+| 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); Google Search Console submission, API integration tests, Playwright CI, demo video + submission pack |
 | 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, image licensing migration |
 
 ## Documentation

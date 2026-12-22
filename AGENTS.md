@@ -38,9 +38,21 @@ file); remaining work: `ROADMAP.md`.
   of truth; `validateBuild` wraps it; external/portable USB drives are rejected
   as system storage.
 - **Full plan + status:** `docs/PROJECT_BLUEPRINT.md` uses status icons
-  (✅ 🟡 ⛔ 🔁 🧭) and a ~80% scorecard; **ROADMAP.md** holds everything remaining
-  (next: Google OAuth, returns/RMA + partial refunds, order events, admin depth,
-  robots/sitemap, committed integration/E2E, submission pack).
+  (✅ 🟡 ⛔ 🔁 🧭) and a ~83% scorecard; **ROADMAP.md** holds everything remaining
+  (next: returns/RMA + partial refunds, order events, admin depth, committed
+  integration/E2E, submission pack). Repo `Atik203/rigbd` is **public**.
+- **Security (public repo):** never hardcode credentials. Seed scripts read
+  `DEMO_*_PASSWORD` from `.env.local` and the legacy `seller1..4` accounts are
+  seeded inactive with random passwords. Production demo credentials were
+  rotated after the repo went public; JWT secrets rotated. GitHub secret
+  scanning + push protection, Dependabot security updates and private
+  vulnerability reporting are enabled.
+- **SEO:** `apps/web/lib/seo.ts` holds `SITE_URL`, OG/Twitter and JSON-LD helpers;
+  `app/robots.ts` + `app/sitemap.ts` serve `/robots.txt` and `/sitemap.xml`
+  (hourly ISR, static fallback if API is down at build). Add `alternates.canonical`
+  + OG/Twitter metadata on new public pages, keep `/admin`, `/account`, cart,
+  checkout, orders and auth pages `noindex`, and use `jsonLdString()` for
+  structured data. `NEXT_PUBLIC_SITE_URL` overrides the canonical origin.
 - **Phases 0–3 done + live** (repo `Atik203/rigbd`, CI green — typecheck, lint,
   tests, build; README with banner/badges/screenshots): monorepo + Supabase
   migrations, identity/catalog (1,655 active SKUs of 1,660 imported), commerce
@@ -60,9 +72,9 @@ file); remaining work: `ROADMAP.md`.
   5 seeded launch banners + 12 launch offers (`seed:merch`) + demo manager/staff (`seed:team`).
 - **Deploy**: Vercel projects `rigbd-web` + `rigbd-api` deploy production from
   the `production` branch (`main` kept in sync).
-- **Next (ROADMAP.md):** Google OAuth sign-in/registration, returns/RMA + staff
-  partial refunds, dated order events, checkout idempotency/3DS, RBAC audit log
-  + ops depth, robots/sitemap, committed integration/E2E tests, docs pack.
+- **Next (ROADMAP.md):** returns/RMA + staff partial refunds, dated order events,
+  checkout idempotency/3DS, RBAC audit log + ops depth, committed integration/E2E
+  tests, docs pack + demo video, Google Search Console submission.
 - Seed catalog v3: **1,660 SKUs, zero missing required specs**
   (`research/raw/seed_catalog_v3.json`; summary `research/SEED_CATALOG_V3.md`).
   Research pool (2,323 products) stays in `research/raw/full_pool.json` (gitignored).

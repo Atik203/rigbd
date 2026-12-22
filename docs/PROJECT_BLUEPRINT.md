@@ -13,7 +13,7 @@
 | 🔁 | **Superseded / retired** — original plan intentionally changed (note explains) |
 | 🧭 | **Planned** — scoped in [ROADMAP.md](../ROADMAP.md), not started |
 
-> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~82% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices, **Manual PC Builder + AI Build Advisor v2**, **catalog v3 category-aware facets**, **Google OAuth**, Sonner toasts). Full gap list, priorities and the remaining roadmap: **[ROADMAP.md](../ROADMAP.md)**.
+> **Live:** https://rigbd-web.vercel.app/ · **Repo:** https://github.com/Atik203/rigbd (public) · **Scorecard today:** ~83% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices, **Manual PC Builder + AI Build Advisor v2**, **catalog v3 category-aware facets**, **Google OAuth**, **SEO: robots.txt, sitemap.xml, JSON-LD, OG/Twitter**, Sonner toasts). Full gap list, priorities and the remaining roadmap: **[ROADMAP.md](../ROADMAP.md)**.
 >
 > **Scope correction (23 Dec 2026):** RigBd is a **single-vendor** e-commerce store, not a multi-vendor marketplace. There are no external sellers/shops. Every "seller" item below is marked 🔁 retired and converted to internal RigBd team roles (`customer`, `staff`, `manager`, `admin`).
 
@@ -420,7 +420,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Catalog data & images | 🟡 Research collector + original copy/BDT prices ✅; images are reference hotlinks (no Storage/uploads yet) ⛔ |
 | Research pool & seed draft | ✅ 2,323 deduped research pool / 2,389 offers in gitignored raw files; published seed JSON 1,655 SKUs zero-missing; **1,655 active products** in DB across 20 categories |
 | Product detail pages | ✅ Template-driven brochure PDP (gallery, buy panel, highlights, full spec sheet, spec story, reviews, compare, related, recently viewed, 3D Spec Bench for GPU/monitor) |
-| Storefront redesign v2 | ✅ Shipped 22–23 Dec 2026: solder-mask & silkscreen design system, chrome header/mega menu, 3D mainboard hero, catalog v2, PDP v2, deep footer, admin console (banners/offers/approvals), theme toggle |
+| Storefront redesign v2 | ✅ Shipped 22–23 Dec 2026: solder-mask & silkscreen design system, chrome header/mega menu, 3D mainboard hero, catalog v3 (category-aware facets), PDP v2, Build Advisor v2, Manual PC Builder, orders/checkout v2, deep footer, admin console; SEO layer (`robots.ts`, `sitemap.ts`, JSON-LD, OG/Twitter, canonical, noindex private pages) |
 | Build Advisor + Manual PC Builder | 🟡 AI + guided builder live; **🧭 Manual PC Builder** (StarTech-style per-component picker + live RigCheck) approved 23 Dec as the next flagship feature — ROADMAP §2 |
 | Roles & team management | ✅ 23 Dec 2026: internal roles `customer/staff/manager/admin`; DB-checked auth; admin can create staff/managers/admins from Team & roles; staff fulfilment queue |
 | Delivery & payments | ✅ 23 Dec 2026: zone delivery — Inside Dhaka ৳80, Outside Dhaka ৳130 (free-delivery threshold retired); **Cash on Delivery** or online card via Stripe; COD orders auto-mark paid on delivery; Pay now retry on pending orders; open PaymentIntent cancelled on cancel; PDF invoices |
@@ -447,7 +447,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 
 ## 16. Implementation Status Snapshot — 23 Dec 2026
 
-**Weighted completion:** ~82% of blueprint scope (including redesign/admin extras). Verified live: storefront v2 + catalog v3, PDP + Spec Bench, cart, checkout/Stripe/mock, orders, admin console, team roles, single-vendor migration, Google OAuth, Manual PC Builder + AI Build Advisor v2, catalog facets, Sonner toasts; 46 unit tests.
+**Weighted completion:** ~83% of blueprint scope (including redesign/admin extras). Verified live: storefront v2 + catalog v3, PDP + Spec Bench, cart, checkout/Stripe/mock, orders, admin console, team roles, single-vendor migration, Google OAuth (real Google account linked), Manual PC Builder + AI Build Advisor v2, catalog facets, Sonner toasts, SEO (robots.txt, sitemap.xml 1,679 URLs, JSON-LD, OG/Twitter); 46 unit tests; public repo with secret scanning + push protection and rotated demo credentials.
 
 | Area | % | Basis |
 |---|---:|---|
@@ -462,9 +462,10 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Manual PC Builder | 90% | `/pc-builder` with server-annotated chooser, spec facets, compatible-only, live C1–C12 RigCheck, wattage/PSU, budget gauge, drafts preserved across login, save/share/remix, public build page v2, add-to-cart; optional peripheral slots pending |
 | Google OAuth | 98% | Authorization Code flow on login/register via web origin; state JWT + nonce cookie, code exchange, userinfo, verified-email linking, customer creation, `?error=google_*` messages, unit tests, Vercel env; redirect URIs registered (consent reaches Google sign-in); awaiting one real-account round-trip check |
 | Chat / realtime | 5% | Tables only |
-| Storefront redesign / UI | 92% | v2 system + 3D on home/catalog/PDP/cart/checkout/orders/build pages; login/register still legacy (Google OAuth polish next) |
-| Testing & CI | 60% | Typecheck/lint/build/46 unit tests + mock eval gate (CI); local API suites + Playwright (builder 46, catalog 37, toasts); committed integration/E2E in CI still pending |
+| Storefront redesign / UI | 95% | v2 system + 3D on home/catalog/PDP/cart/checkout/orders/build pages; login/register redesigned with Google OAuth; 7 live screenshots + OG cover + logo |
+| SEO & metadata | 95% | `robots.txt` + `sitemap.xml` (1,679 URLs, hourly ISR), `metadataBase`, per-page canonical/OG/Twitter, catalog category titles, JSON-LD (Organization, WebSite, Product, BreadcrumbList), noindex on auth/transactional/private pages, deterministic product sort; Search Console submission pending |
 | Deployment | 90% | Web + API live on Vercel, Supabase migrations synced; region tuning, observability pending |
-| Docs & deliverables | 45% | README, PROMPTS, blueprint with status, real eval; ARCHITECTURE/DEMO_SCRIPT/DATA_SOURCES/slides/video/portfolio pack missing |
+| Testing & CI | 65% | Typecheck/lint/build/46 unit tests + mock eval gate (CI); local API suites + Playwright (builder 46, catalog 37, toasts, SEO checks); committed integration/E2E in CI still pending |
+| Docs & deliverables | 52% | Public README (banner, badges, 7 screenshots, SEO/API/roles/architecture), PROMPTS, blueprint with status, real eval, ROADMAP; ARCHITECTURE/DEMO_SCRIPT/DATA_SOURCES/slides/video/portfolio pack missing |
 
-**Next steps in priority order:** (1) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (2) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (3) QA/SEO/docs/submission pack (`robots.ts`/`sitemap.ts`, committed integration/E2E, demo video); (4) quick human pass on Google sign-in + seed credential hardening before public launch.
+**Next steps in priority order:** (1) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (2) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (3) QA/docs/submission pack (committed integration/E2E, docs, demo video + slides); (4) submit sitemap in Google Search Console.
