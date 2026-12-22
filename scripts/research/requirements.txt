@@ -1,0 +1,5 @@
+# Research collector dependencies (private research tooling, not app runtime)
+beautifulsoup4>=4.12
+requests>=2.32
+# optional faster parser if a wheel installs cleanly on this Python:
+# lxml>=5.0

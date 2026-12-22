@@ -1,0 +1,12 @@
+{
+  "name": "rigbd",
+  "private": true,
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @rigbd/web dev",
+    "dev:api": "pnpm --filter @rigbd/api dev",
+    "build": "pnpm --filter @rigbd/api build && pnpm --filter @rigbd/web build",
+    "typecheck": "pnpm --filter @rigbd/shared typecheck && pnpm --filter @rigbd/api typecheck && pnpm --filter @rigbd/web typecheck",
+    "lint": "pnpm --filter @rigbd/web lint"
+  }
+}

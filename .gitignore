@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+.env
+.env.local
+.env.*.local
+!.env.example
+*.log
+coverage/
+.turbo/
+supabase/.branches/
+research/raw/*
+!research/raw/seed_catalog_v3.json
+*.tsbuildinfo
