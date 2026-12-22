@@ -1,111 +1,395 @@
-# RigBd — Tech Shop & Custom PC Builder
+<div align="center">
+  <img src="docs/assets/banner.jpg" alt="RigBd — Build it right the first time. Single-vendor tech shop & custom PC builder." width="100%" />
+</div>
 
-A full-stack **single-vendor** tech shop (Next.js + Express + Supabase, StarTech-style: one company, RigBd, sells and ships everything) whose flagship feature is a **Build Advisor**: describe a PC in plain language (English, Bangla or Banglish), confirm the extracted intent, and get a compatibility-verified build from real catalog parts. AI is scoped to one step — OpenAI intent extraction with `gpt-6-luna`; selection, pricing and compatibility are deterministic code.
+<div align="center">
 
-**Live:** https://rigbd-web.vercel.app/
+[![Live Demo](https://img.shields.io/badge/Live_Demo-rigbd--web.vercel.app-E0A43A?style=flat-square&logo=vercel&logoColor=white)](https://rigbd-web.vercel.app/)
+[![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/Atik203/rigbd/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3DA639?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-0C3B2C?style=flat-square)](CONTRIBUTING.md)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
-Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a
-portfolio piece. See `docs/PROJECT_BLUEPRINT.md` for the full plan and status icons,
-`ROADMAP.md` for what remains (including the Manual PC Builder), `docs/ai-evaluation.md`
-for the extraction evaluation, and `docs/PROMPTS.md` for the core prompts log.
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-087EA4?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Express](https://img.shields.io/badge/Express-4-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres-3ECF8E?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com/)
+[![Stripe](https://img.shields.io/badge/Stripe-Payments-635BFF?style=flat-square&logo=stripe&logoColor=white)](https://stripe.com/)
+[![OpenAI](https://img.shields.io/badge/AI-OpenAI-412991?style=flat-square&logo=openai&logoColor=white)](https://openai.com/)
+[![Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)](https://vercel.com/)
+[![pnpm](https://img.shields.io/badge/pnpm-12-F69220?style=flat-square&logo=pnpm&logoColor=white)](https://pnpm.io/)
+[![Node](https://img.shields.io/badge/Node-24-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 
-## Stack
+</div>
+
+<h1 align="center">RigBd — Tech Shop & Custom PC Builder</h1>
+
+<p align="center">
+  A production-minded, <b>single-vendor</b> tech store and custom PC builder.<br/>
+  Describe a PC in English, Bangla or Banglish — the <b>AI Build Advisor</b> extracts your intent, and a deterministic engine assembles a compatibility-verified build from real in-stock parts.
+</p>
+
+<p align="center">
+  <a href="https://rigbd-web.vercel.app/"><b>Live storefront</b></a> ·
+  <a href="https://rigbd-api.vercel.app/api/v1/health"><b>API health</b></a> ·
+  <a href="ROADMAP.md"><b>Roadmap</b></a> ·
+  <a href="docs/PROJECT_BLUEPRINT.md"><b>Blueprint</b></a> ·
+  <a href="docs/ai-evaluation.md"><b>AI evaluation</b></a>
+</p>
+
+> Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a portfolio project. The AI is deliberately scoped to one job — structured intent extraction. Compatibility, pricing, stock and checkout are deterministic code covered by tests.
+
+## Contents
+
+- [Highlights](#highlights)
+- [Screenshots](#screenshots)
+- [Feature tour](#feature-tour)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Repository layout](#repository-layout)
+- [Getting started](#getting-started)
+- [Demo accounts](#demo-accounts)
+- [API overview](#api-overview)
+- [AI Build Advisor & RigCheck](#ai-build-advisor--rigcheck)
+- [Delivery, payments & orders](#delivery-payments--orders)
+- [Roles & access](#roles--access)
+- [Quality & testing](#quality--testing)
+- [Deployment](#deployment)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+- [Data, licensing & credits](#data-licensing--credits)
+- [Contributing & security](#contributing--security)
+- [License](#license)
+
+## Highlights
+
+- **AI where it helps, deterministic where it matters.** OpenAI extracts budget, use case, brand preferences and constraints from free text; the builder, compatibility rules, prices and stock all come from code. A 30-scenario eval covers English, Bangla, Banglish, vague prompts, impossible budgets and prompt-injection attempts.
+- **1,655 active SKUs across 20 departments** — components, laptops, monitors, gaming gear, audio and wearables, with real spec sheets that drive compatibility checks, filters and product-page visualisations.
+- **RigCheck — 12-rule compatibility engine.** Socket, memory type, form factor, PSU wattage headroom, GPU clearance, stock, budget and more are checked before a build can be added to the cart.
+- **Bangladesh-ready commerce.** Inside Dhaka ৳80 / Outside Dhaka ৳130 delivery, **Cash on Delivery** or card via **Stripe**, checkout v2, order tracking v2, downloadable **PDF invoices**, a staff fulfilment queue and a **Pay now** retry flow for pending online orders.
+- **Single-vendor role model.** `customer`, `staff`, `manager` and `admin` — sessions are re-checked against the database on every request, and admins manage the team from `/admin/users`.
+- **A storefront with a point of view.** The "solder-mask & silkscreen" design system, an interactive 3D exploded mainboard hero, Spec Bench visualisations for GPUs and monitors, a dark mode without flash, and keyboard/reduced-motion accessibility.
+
+## Screenshots
+
+<div align="center">
+  <img src="docs/screenshots/home.jpg" alt="RigBd storefront home page" width="100%" />
+</div>
+
+| Catalog | Product detail |
+|---|---|
+| ![Catalog page with filters and product grid](docs/screenshots/catalog.jpg) | ![Product detail page with gallery and key specs](docs/screenshots/product.jpg) |
+| **Build Advisor** | **Admin console** |
+| ![Build Advisor intent form](docs/screenshots/build-advisor.jpg) | ![RigBd admin dashboard](docs/screenshots/admin.jpg) |
+
+<sub>Screenshots captured from the live deployment at 1280×800.</sub>
+
+## Feature tour
+
+**Storefront & catalog**
+- Category mega-menu header, scoped search with keyboard-navigable suggestions, account menu, live cart badge, admin-managed top strip, mobile drawer and search overlay.
+- Home page with admin-managed hero carousel, 20-department grid, offers rail, Build Advisor band, product tabs, spotlights, promo cards, brand grid and FAQ.
+- Catalog with department mastheads, sticky filter sidebar (search, department, brand, price, rating, stock), sorting, active-filter chips, pagination, offer filter and discount sort.
+
+**Product pages**
+- Zoomable gallery, offer pricing with countdown, key-spec tiles, quantity stepper and add-to-cart.
+- **Spec Bench** for GPUs and monitors — scroll-synced 3D schematics built from real specs, plus fit, PSU and PPI meters.
+- Grouped spec sheet (collapsible, copy, print), review summary with filterable star reviews, compare table, related products and recently viewed.
+
+**Build Advisor**
+- Free-text request in English, Bangla or Banglish → strict-JSON intent extraction → editable confirmation step → deterministic beam builder → RigCheck report → swap parts → add the whole build to the cart → shareable public build page.
+- 30-scenario evaluation against the production model (`gpt-6-luna`) with budget, use-case, brand, clarification and Bangla/Banglish accuracy tracked in [`docs/ai-evaluation.md`](docs/ai-evaluation.md).
+
+**Cart, checkout & payments**
+- Server-side cart with stock caps, Inside/Outside Dhaka zone toggle, single RigBd order with internal fulfilment records.
+- **Checkout v2**: accessible `<form>`, saved or new address with labelled fields and district select, delivery-area radios, **Cash on Delivery** or **Pay online**, sticky order summary.
+- Stripe PaymentIntent + signed webhook with immediate reconcile and short polling; open PaymentIntent cancelled on cancel; real Stripe refund when a paid order is cancelled; production payment mode fails closed.
+
+**Orders & fulfilment**
+- **Orders v2** with filter tabs, thumbnails, COD/payment badges and invoice links.
+- **Order detail v2**: step timeline, courier/tracking card, COD collect-on-delivery details, cancel confirmation, Buy again, **Pay now** retry panel and **PDF invoice** download.
+- Staff queue at `/admin/orders`: valid transitions (`placed → confirmed → packed → shipped → out_for_delivery → delivered`), tracking required to ship, restock on cancel, COD auto-marked paid on delivery.
+
+**Admin & team console**
+- Role-filtered console at `/admin`: dashboard stats, offers, banners, product moderation and orders.
+- **Team & roles** (`/admin/users`, admin only): create staff/manager/admin accounts, change roles, reset passwords, deactivate accounts, with guards against self-demotion and removing the last admin.
+- Accounts: register/login with bcrypt + httpOnly JWT cookie, profile and address management.
+
+**Design system**
+- "Solder-mask & silkscreen" v2 theme: cool silkscreen canvas, deep board-green bands, copper actions, Rajdhani numerals, PCB motifs, persistent light/dark toggle, reduced-motion support.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI["Next.js 16 App Router<br/>React 19 · Tailwind CSS 4<br/>3D hero + Spec Bench"]
+  end
+
+  subgraph Vercel["Vercel (sin1)"]
+    WEB["rigbd-web<br/>SSR + /api/* rewrite"]
+    API["rigbd-api<br/>Express 4 serverless function"]
+  end
+
+  subgraph Services["Managed services"]
+    DB[("Supabase Postgres<br/>RLS on, no public policies")]
+    AI["OpenAI<br/>intent extraction only"]
+    STRIPE["Stripe<br/>PaymentIntents · refunds"]
+  end
+
+  UI --> WEB
+  WEB -- "/api/*" --> API
+  API -- "SQL migrations · postgres.js" --> DB
+  API -- "strict JSON → Zod" --> AI
+  API -- "create / reconcile / refund" --> STRIPE
+  STRIPE -- "signed webhook" --> API
+```
+
+**Engineering decisions worth knowing**
+
+- **The API is the only data door.** Postgres is reached only through the Express API; Supabase clients never query tables directly. Inputs are validated with Zod and responses use a `{ ok, data | error }` envelope.
+- **Pooler-safe queries.** `apps/api/src/db.ts` uses a single connection (`max: 1`) plus `serializeSql()` so Supavisor's transaction pooler never receives pipelined statements.
+- **Money and stock are server-authoritative.** Checkout snapshots prices, computes delivery fees and totals on the server, and decrements stock atomically in a transaction.
+- **Payments are verified, not assumed.** Stripe webhooks are signature-verified and cross-check order reference, amount and currency; `POST /orders/:id/sync-payment` reconciles immediately on return from Stripe; production never silently falls back to the mock provider.
+- **AI has a narrow, typed contract.** The model returns intent only (budget, primary use, brand preferences, targets, notes), validated against a strict schema. It never selects parts, sets prices or decides compatibility. The prompt is versioned and stored on each build; raw model names are hidden from buyer-facing UI.
+
+## Tech stack
 
 | Layer | Choice |
 |---|---|
-| Web | Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · custom primitives in `components/ui` |
+| Web | Next.js 16 (App Router), React 19, TypeScript strict, Tailwind CSS 4 |
+| UI system | In-house "solder-mask & silkscreen" tokens, primitives in `apps/web/components/ui`, light/dark themes |
 | 3D / interactive | three.js + @react-three/fiber — lazy-mounted on capable desktops, SVG poster fallbacks |
-| API | Express 4 · TypeScript · Zod · postgres.js (Vercel serverless; Socket.IO chat planned) |
-| Database | Supabase Postgres — CLI migrations in `supabase/migrations/` |
-| AI | OpenAI API — intent extraction only (`gpt-6-luna`; `LLM_PROVIDER=mock` for dev/CI) |
-| Payments | Stripe PaymentIntents + signed webhook (test mode) with a mock fallback |
-| Type | Hind Siliguri (Bangla + Latin), Saira Condensed (display), Rajdhani (numerals) |
+| API | Express 4, TypeScript, Zod 4, postgres.js — Vercel serverless function |
+| Database | Supabase Postgres with versioned SQL migrations in `supabase/migrations/` |
+| AI | OpenAI `gpt-6-luna` for intent extraction; `LLM_PROVIDER=mock` regex extractor for offline dev/CI |
+| Payments | Stripe PaymentIntents, signed webhook, refunds (test mode) + Cash on Delivery |
+| Invoicing | `pdf-lib` A4 PDF invoices (amounts labelled BDT) |
+| Testing | Vitest unit tests, 30-scenario AI eval, Playwright smoke flows |
+| Tooling | pnpm 12 workspaces, Node 24, GitHub Actions CI, Vercel + Supabase hosting |
 
-## Features (as built)
-
-- **Storefront chrome** — category mega-menu header (PC Parts, Laptops & Monitors, Gaming Gear, Audio & Wearables), scoped search with keyboard-navigable suggestions, account menu, live cart badge, admin-managed top strip, mobile drawer + search overlay, deep footer.
-- **Home page** — admin-managed hero carousel, live value strip, 20-department grid, current-offers rail, Build Advisor band, product tabs (Top rated / New arrivals / Under ৳15,000), department spotlights, promo cards, brand grid, FAQ. The hero includes an interactive 3D exploded **RigBd mainboard** (poster fallback on mobile / reduced motion / no WebGL).
-- **Catalog** — 1,655 active products across 20 departments; department mastheads, sibling chips, sticky filter sidebar (search, department, brand, price presets, rating, stock), sort, active chips, pagination, offer filter (`deal=1`) and discount sort.
-- **Product pages** — zoomable gallery on a board-green stage, offer pricing with countdown, key-spec tiles, quantity stepper + add-to-cart, delivery card ("Sold and shipped by RigBd"), sticky in-page nav, highlights, **Spec Bench** for GPUs and monitors (scroll-synced 3D schematic built only from real specs + fit/PSU/PPI meters), category spec stories and buying guides for other departments, full grouped spec sheet (collapsible, copy, print), review summary + filters + star review form, compare table with similar products, related products, recently viewed, mobile buy bar.
-- **Merchandising & team console** — `/admin` (role-guarded): dashboard, banner CRUD (hero slides, promo cards, top strip, schedule window, themes), offers (regular/sale price + optional end date, end/restore), products moderation, **Orders & fulfilment** (confirm/pack/ship/deliver/cancel with restock), and **Team & roles** (admins create staff, manager or admin accounts, change roles, reset passwords, deactivate). 5 launch banners and 12 launch offers are seeded.
-- **Accounts & roles** — register/login (bcrypt + httpOnly JWT cookie), profile & address APIs; single-vendor roles **customer, staff, manager, admin**, verified from the database on every request so role changes and deactivation apply immediately.
-- **Cart & checkout** — server-side cart with stock caps and Inside Dhaka ৳80 / Outside Dhaka ৳130 delivery estimates; **checkout v2**: accessible form, saved or new address, delivery area, **Cash on Delivery or Pay online (Stripe)**, sticky order summary; single RigBd order with internal fulfilment records; Stripe PaymentIntent + signed webhook (amount/currency verified) with instant reconcile + short polling, open PaymentIntent cancelled on cancel, and a **Pay now** retry panel for pending orders.
-- **Orders** — v2 order history (filter tabs, thumbnails, COD/payment badges, invoice links) and v2 order detail (step timeline, courier/tracking card, COD collect-on-delivery, cancel confirmation, Buy again, **invoice PDF download**); staff/manager/admin share the fulfilment queue at `/admin/orders` (tracking required to ship, cancel restocks, COD auto-marked paid on delivery).
-- **Build Advisor** — free-text request → OpenAI intent extraction (strict JSON, EN/BN/Banglish, `gpt-6-luna`) → user-confirmed intent → deterministic beam builder (budget-share scoring, GPU brand filter, iGPU rule for office builds) → **RigCheck** (12 compatibility/stock/budget rules) → swap parts → add whole build to cart → public share link. The 30-scenario eval runs against the real model (`docs/ai-evaluation.md`). Manual PC Builder (StarTech-style part picker with live RigCheck) is the next flagship feature in `ROADMAP.md`.
-- **Design** — "solder-mask & silkscreen" v2: cool silkscreen canvas, deep board-green bands, copper actions, Rajdhani numerals, PCB motifs, light/dark toggle persisted without flash, keyboard accessible, reduced-motion aware.
-
-## Repo structure
+## Repository layout
 
 ```text
-apps/web/            Next.js app (App Router, components, admin console)
-apps/api/            Express API (src/, seed scripts, evals, Vercel function entry in api/)
-packages/shared/     Zod schemas + shared types (@rigbd/shared)
-supabase/            CLI config + SQL migrations (applied to the hosted project)
-research/            Collection/curation pipeline, seed catalog v3 (1,655 SKUs), summaries
-docs/                PROJECT_BLUEPRINT, ai-evaluation, PROMPTS (core prompts log)
-ROADMAP.md           What remains: Manual PC Builder, checkout/order polish, RBAC depth, QA/docs
-scripts/research/    Python research collectors/curators (not app runtime)
+rigbd/
+├─ apps/
+│  ├─ web/                  Next.js 16 App Router storefront + admin console
+│  │  ├─ app/               catalog, product, build-advisor, cart, checkout, orders, admin
+│  │  ├─ components/        header, home hero, PDP + Spec Bench, admin shell, UI primitives
+│  │  └─ lib/               API client, catalog helpers, formatting, PDP models
+│  └─ api/                  Express API (Vercel serverless function)
+│     ├─ src/routes.ts      REST endpoints (auth, catalog, cart, checkout, orders, builds, admin)
+│     ├─ src/builds/        RigCheck rules, deterministic beam builder, unit tests
+│     ├─ src/payments.ts    Stripe provider, webhook, reconcile, refunds + mock provider
+│     ├─ src/ai/            OpenAI provider, versioned prompts, 30-scenario eval
+│     ├─ src/invoice.ts     PDF invoice generator
+│     └─ src/seed/          catalog, merchandising and team seeds
+├─ packages/shared/         shared Zod schemas + types (@rigbd/shared)
+├─ supabase/migrations/     versioned SQL migrations (baseline, merchandising, roles, delivery/COD)
+├─ research/                collection/curation notes + published seed catalog
+├─ docs/                    blueprint, AI evaluation, prompt log, banner, screenshots
+├─ scripts/research/        Python research collectors/curators (not app runtime)
+└─ .github/                 CI workflow, issue/PR templates, Dependabot, CODEOWNERS
 ```
 
-## Run locally
+## Getting started
 
-Prerequisites: Node 24+, pnpm 12+, Supabase CLI (linked to the hosted project). No Docker needed.
+### Prerequisites
+
+- **Node.js 24+** and **pnpm 12+** (`corepack enable && corepack prepare pnpm@12.15.0 --activate`)
+- **Supabase CLI** linked to a hosted project — Docker is not required
+- Optional for local work: an OpenAI API key and Stripe test keys. The default offline providers (`LLM_PROVIDER=mock`, `PAYMENT_PROVIDER=mock`) work without them.
+
+### Run locally
 
 ```bash
+git clone https://github.com/Atik203/rigbd.git
+cd rigbd
 pnpm install
-pnpm prepare                 # builds @rigbd/shared
-supabase link --project-ref <ref>
-supabase db push --remote --password <DB_PASSWORD> --yes
-cp .env.example .env.local   # fill keys (never commit .env.local)
+cp .env.example .env.local      # fill in Supabase, JWT and optional OpenAI / Stripe keys
 
-pnpm seed                    # imports the 1,655-SKU catalog + demo accounts + banners/offers
-pnpm dev:api                 # http://localhost:4000/api/v1/health
-pnpm dev:web                 # http://localhost:3000
+supabase link --project-ref <project-ref>
+supabase db push --remote --password "$DB_PASSWORD" --yes
+
+pnpm seed                        # 1,655-SKU catalog, demo accounts, banners and offers
+pnpm dev:api                     # http://localhost:4000/api/v1/health
+pnpm dev:web                     # http://localhost:3000
 ```
 
-Seeded accounts (passwords reset on re-seed; demo only — see `ROADMAP.md` P0 for production hardening):
+### Environment variables
 
-| Role | Email | Password |
+See [`.env.example`](.env.example) for the complete, commented template.
+
+| Group | Variables | Notes |
 |---|---|---|
-| Customer | `customer@rigbd.demo` | `Customer@1234` |
-| Staff (fulfilment) | `staff@rigbd.demo` | `Staff@1234` |
-| Manager (catalog/merch/orders) | `manager@rigbd.demo` | `Manager@1234` |
-| Admin (everything + team) | `admin@rigbd.demo` | `Admin@1234` |
+| Database | `DATABASE_URL`, `DB_PASSWORD`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Hosted Supabase project; the API connects over Postgres |
+| Web ↔ API | `API_INTERNAL_URL`, `WEB_ORIGIN`, `PORT` | The web app rewrites `/api/*` to the API origin |
+| Auth | `JWT_SECRET`, `JWT_REFRESH_SECRET` | Long random strings; JWT is stored in an httpOnly cookie |
+| AI | `OPENAI_API_KEY`, `OPENAI_MODEL`, `LLM_PROVIDER` | `gpt-6-luna` + `openai` in production; `mock` offline |
+| Payments | `PAYMENT_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | `stripe` in production (fail-closed); `mock` offline only |
+| Images | `IMAGE_MODE`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `reference` hotlinks for development; move to licensed storage before public launch |
+| Demo seeds | `DEMO_ADMIN_*`, `DEMO_MANAGER_*`, `DEMO_STAFF_*`, `DEMO_CUSTOMER_*` | Used by seed scripts; override in `.env.local` |
 
-RigBd is single-vendor: there are no external seller accounts. The older `seller1..4@rigbd.demo` accounts were converted to internal `staff` accounts by the single-vendor role migration. `.env.local` also stores the demo credentials under `DEMO_*` keys for local workflows.
+Never commit `.env.local` or real keys — see [SECURITY.md](SECURITY.md).
 
-## Useful commands
+## Demo accounts
+
+`pnpm seed` and `pnpm seed:team` create demo accounts from the `DEMO_*` keys in `.env.local` (local defaults are in `.env.example`). Passwords are read from the environment and are not published in this README.
+
+| Role | Email | Access |
+|---|---|---|
+| Customer | `customer@rigbd.demo` | Storefront, Build Advisor, cart/checkout, own orders, invoices and builds |
+| Staff | `staff@rigbd.demo` | `/admin/orders` fulfilment queue only |
+| Manager | `manager@rigbd.demo` | Staff access + dashboard, products, offers and banners |
+| Admin | `admin@rigbd.demo` | Everything + Team & roles (`/admin/users`) |
+
+The older `seller1..4@rigbd.demo` accounts were converted to internal `staff` accounts by the single-vendor role migration. RigBd has no external sellers.
+
+## API overview
+
+All endpoints are under `https://rigbd-api.vercel.app/api/v1` (or `/api/v1` through the web origin) and return `{ "ok": true, "data": ... }` or `{ "ok": false, "error": { "code", "message", "details" } }`. Authentication uses an httpOnly cookie; every request re-checks the user's role and active flag in the database.
+
+| Area | Endpoints | Access |
+|---|---|---|
+| Health | `GET /health` | Public |
+| Auth & profile | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `GET /auth/me`, `PATCH /users/me` | Public / signed-in |
+| Addresses | `GET/POST /users/me/addresses`, `PATCH/DELETE /users/me/addresses/:id` | Signed-in |
+| Catalog | `GET /categories`, `GET /products` (search, filters, sort, pagination), `GET /products/:slug`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home`, `POST /products/:id/reviews` | Public / signed-in for reviews |
+| Cart | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:id`, `DELETE /cart` | Signed-in |
+| Checkout & payments | `POST /checkout` (Cash on Delivery or online + delivery zone), `POST /payments/webhook/stripe` (signed), `POST /orders/:id/pay` (resume or recreate PaymentIntent), `POST /orders/:id/sync-payment`, `POST /orders/:id/cancel` (cancels open intent / refunds paid order) | Signed-in / Stripe |
+| Orders | `GET /orders`, `GET /orders/:id`, `GET /orders/:id/invoice` (PDF) | Owner or team |
+| Build Advisor | `POST /builds/extract`, `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH/DELETE /builds/:id`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` | Public share pages; owner for mutations |
+| Admin — team | `GET/POST /admin/users`, `PATCH /admin/users/:id`, `POST /admin/users/:id/reset-password` | Admin |
+| Admin — catalog & merchandising | `GET /admin/products`, `GET/PATCH /admin/products/:id`, `GET/POST/PATCH/DELETE /admin/banners`, `GET /admin/stats` | Manager, admin |
+| Admin — fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status`, `GET /admin/orders` | Staff, manager, admin |
+
+> **Planned (Roadmap §2):** `POST /builds/check`, `POST /builds/parts` and `POST /builds/manual` to power the manual per-component PC builder alongside the AI advisor.
+
+## AI Build Advisor & RigCheck
+
+```text
+free-text request (EN / BN / Banglish)
+        │
+        ▼
+OpenAI intent extraction ── strict JSON, Zod-validated, prompt v1 (version stored per build)
+        │
+        ▼
+User confirms / edits intent  (budget, primary use, brand preferences, resolution target, notes)
+        │
+        ▼
+Deterministic beam builder ── scores real in-stock catalog parts against budget shares & use-case rules
+        │
+        ▼
+RigCheck (12 rules) ── socket, memory type, form factor, PSU wattage, GPU clearance, stock, budget, …
+        │
+        ├──▶ swap individual parts  ──▶  add entire build to cart  ──▶  shareable public build page
+        ▼
+```
+
+**Evaluation (`gpt-6-luna`, 30 scenarios — full table in [`docs/ai-evaluation.md`](docs/ai-evaluation.md))**
+
+| Metric | Result | Target |
+|---|---|---|
+| Budget extraction accuracy | 100% (28/28) | ≥ 95% |
+| Primary-use accuracy | 97% (28/29) | ≥ 90% |
+| Brand preference recall | 100% (4/4) | tracked |
+| Clarification on missing fields | 100% (2/2) | ≥ 90% |
+| Bangla / Banglish budget accuracy | 100% (5/5) | ≥ 90% |
+
+The eval includes vague requests, an impossible ৳5,000 gaming budget, a "1.5 lakh" numeral, comma-formatted budgets and an injection attempt. Downstream guarantees are enforced by the deterministic builder and the RigCheck unit tests, not by the model.
+
+**Next flagship:** a manual per-component PC builder (`/pc-builder`) with a slot-by-slot part picker, live RigCheck panel, wattage estimate, save/share/remix and add-to-cart — the same build sheet and compatibility engine as the AI advisor. Spec and acceptance criteria: [`ROADMAP.md`](ROADMAP.md) §2.
+
+## Delivery, payments & orders
+
+- **Delivery zones** — Inside Dhaka **৳80**, Outside Dhaka **৳130**. The zone is chosen in the cart/checkout or inferred from the district; the order stores its zone.
+- **Cash on Delivery** — default option. Orders are created unpaid with provider `cod`, skip PaymentIntent, and are marked paid automatically when the fulfilment status reaches `delivered`. Staff cancellations restock items.
+- **Pay online** — Stripe test-mode PaymentIntent. The webhook is signature-verified and checks order reference, amount and currency; returning from Stripe triggers an immediate reconcile; short polling covers webhook lag. Unpaid online orders can be resumed from **Pay now** on the order page, reusing the existing PaymentIntent where possible.
+- **Cancellation** — customers can cancel before delivery. Cancelling an unpaid online order cancels the open PaymentIntent; cancelling a paid Stripe order issues a real refund (cancellation aborts if the refund fails). Cancelled orders are never marked paid.
+- **Fulfilment** — `placed → confirmed → packed → shipped (tracking required) → out_for_delivery → delivered`, managed from the staff queue at `/admin/orders`.
+- **Invoice PDF** — `GET /api/v1/orders/:id/invoice` returns an A4 PDF with items, totals, payment/COD status stamp, delivery address, delivery zone and tracking details (amounts labelled `BDT`).
+
+## Roles & access
+
+| Role | Console access | Notes |
+|---|---|---|
+| `customer` | Storefront, Build Advisor, own orders/builds | Default role on registration |
+| `staff` | `/admin/orders` (fulfilment queue) | Redirected to the queue after login; no catalog or team access |
+| `manager` | Staff access + `/admin` dashboard, products, offers, banners | Cannot manage team accounts |
+| `admin` | All of the above + `/admin/users` Team & roles | Creates staff/manager/admin accounts, changes roles, resets passwords, deactivates accounts |
+
+- `requireAuth` reloads `role` and `is_active` from the database on every request, so demotion or deactivation takes effect immediately.
+- Admins cannot demote themselves or remove the last remaining admin.
+- Legacy `/seller/*` routes and `/admin/sellers` redirect into the single-vendor surfaces.
+
+## Quality & testing
 
 ```bash
-pnpm typecheck                  # shared + api + web
-pnpm --filter @rigbd/web lint
-pnpm --filter @rigbd/api test   # RigCheck + builder unit tests (vitest)
-pnpm --filter @rigbd/api eval:ai  # 30-scenario intent-extraction eval → docs/ai-evaluation.md
-pnpm --filter @rigbd/api seed:merch  # banners, launch offers, category copy (idempotent)
-pnpm --filter @rigbd/api seed:team   # demo manager + staff team accounts (idempotent)
-pnpm build                      # shared → api → web
-pnpm --filter @rigbd/api exec tsx src/builds/simulate.ts   # simulate builds against the DB
+pnpm typecheck                         # shared + api + web (TypeScript strict)
+pnpm lint                              # ESLint for apps/web
+pnpm test                              # Vitest: RigCheck + builder unit tests
+pnpm build                             # shared → api → web production builds
+pnpm --filter @rigbd/api eval:ai       # 30-scenario live intent-extraction eval
+pnpm --filter @rigbd/api seed:merch    # idempotent banners / offers / category copy seed
+pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 ```
 
-## Environment (`.env.example`)
-
-Supabase (`DATABASE_URL`, keys), auth (`JWT_SECRET`, `JWT_REFRESH_SECRET`), OpenAI
-(`OPENAI_API_KEY`, `OPENAI_MODEL`, `LLM_PROVIDER`), Stripe (`STRIPE_SECRET_KEY`,
-`STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `PAYMENT_PROVIDER`), and
-`API_INTERNAL_URL` for the web app's `/api` rewrite. `IMAGE_MODE=reference` hotlinks
-collected reference images for development; switch to licensed images in Supabase
-Storage for production publishing.
+- **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request.
+- **Unit tests** cover RigCheck rules and the deterministic builder (`apps/api/src/builds/rigcheck.test.ts`).
+- **AI eval** runs against the real model and regenerates `docs/ai-evaluation.md`.
+- **Release verification** includes API smoke suites for COD/zone/online-payment flows and Playwright checks across storefront, checkout, order pages, invoice downloads, admin and role guards; smoke checks are run against the production deployment after every release.
 
 ## Deployment
 
-- **Branches** — `production` is the Vercel production branch for both projects (pushes to `production` deploy production; `main` is kept in sync). Live storefront: https://rigbd-web.vercel.app/
-- **Web** → Vercel project `rigbd-web` (root `apps/web`, framework Next.js), env `API_INTERNAL_URL` → API production URL.
-- **API** → Vercel project `rigbd-api` (root `apps/api`, region `sin1`, rewrites `/*` → `api/index.ts`, builds `@rigbd/shared` before tracing the function). Stripe webhook endpoint: `POST /api/v1/payments/webhook/stripe`.
-- **Database** → hosted Supabase project; apply schema changes with `supabase db push --remote --yes`. Queries are serialized per API process in `apps/api/src/db.ts` so Supavisor's transaction pooler never receives pipelined statements.
+| Piece | Where | Notes |
+|---|---|---|
+| Web | Vercel project `rigbd-web` | Root `apps/web`; rewrites `/api/*` to the API via `API_INTERNAL_URL` |
+| API | Vercel project `rigbd-api` (alias `rigbd-api.vercel.app`) | Root `apps/api`, region `sin1`, `api/index.ts` serverless entry |
+| Database | Hosted Supabase project | Schema changes via `supabase db push --remote` |
+| Payments | Stripe | Webhook endpoint: `POST /api/v1/payments/webhook/stripe` |
+| AI | OpenAI | `OPENAI_MODEL=gpt-6-luna`, `LLM_PROVIDER=openai` |
 
-## Data and licenses
+- **Branching** — `production` is the Vercel production branch for both projects; `main` is kept in sync with `production` (`git push origin production production:main`).
+- **Live** — storefront at <https://rigbd-web.vercel.app/>, API health at <https://rigbd-api.vercel.app/api/v1/health>.
+- **Pooler note** — keep `max: 1` and `serializeSql()` in `apps/api/src/db.ts` while the API connects through Supabase's transaction pooler.
+- **Pre-launch checklist** — rotate seeded demo credentials, replace hotlinked reference images with licensed assets in Supabase Storage, add `robots.ts`/`sitemap.ts`, and finish the returns/RMA + audit-log work in the roadmap.
 
-- Seed catalog: `research/raw/seed_catalog_v3.json` — 1,660 entries imported, 5 parse-artifact-price SKUs deactivated, 1 price repaired → **1,655 active**. Specs were collected from public product listings and cross-checked; see `research/SEED_CATALOG_V3.md`.
-- Launch offers: `apps/api/src/seed/merchandising.ts` lowers 12 products from their original catalog price (kept as `compare_at_price`) with staggered end dates; the original catalog price is the regular price.
-- Product images in development are reference URLs to public storefronts; replace with licensed or permitted images before public launch (plans: Supabase Storage bucket `product-images`).
-- **License:** MIT (`LICENSE`). Product names belong to their owners; no affiliation.
+## Roadmap
+
+**Overall blueprint completion: ~72%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
+
+| Horizon | Focus |
+|---|---|
+| ✅ Shipped | Single-vendor roles + team console, AI Build Advisor + eval fix (`gpt-6-luna`), zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening (webhook, reconcile, refunds, fail-closed mode) |
+| 🔜 Next — flagship | **Manual PC Builder** (`/pc-builder`): per-component picker, live RigCheck, wattage estimate, save/share/remix, My Builds; **Build Advisor v2** UX, prompt v2, rate limiting and eval v2 |
+| 🧭 Then | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset, rate limiting); `robots.ts`/`sitemap.ts`, API integration tests, Playwright CI, demo video + submission pack |
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md) | Product/technical blueprint with ✅/🟡/⛔/🧭 status markers and scorecard |
+| [`ROADMAP.md`](ROADMAP.md) | Live backlog: Manual PC Builder + Build Advisor v2 spec, role matrix, page polish, sprints |
+| [`docs/ai-evaluation.md`](docs/ai-evaluation.md) | 30-scenario intent-extraction evaluation results |
+| [`docs/PROMPTS.md`](docs/PROMPTS.md) | Core prompts log and expert-refine workflow used during development |
+| [`CHANGELOG.md`](CHANGELOG.md) | Notable changes, Keep a Changelog format |
+| [`AGENTS.md`](AGENTS.md) | Repository conventions for AI coding agents working on this codebase |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Contribution workflow, vulnerability reporting, community expectations |
+
+## Data, licensing & credits
+
+- **Seed catalog** — `research/raw/seed_catalog_v3.json`: 1,660 entries imported, 5 parse-artifact SKUs deactivated and 1 price repaired, leaving **1,655 active SKUs**. Specs were collected from public product listings and cross-checked; see [`research/SEED_CATALOG_V3.md`](research/SEED_CATALOG_V3.md). Launch offers lower 12 products from their original catalog price (`compare_at_price`).
+- **Product images** — development uses reference URLs to public storefronts. Replace them with licensed or permitted images (Supabase Storage bucket `product-images`) before public launch; no third-party marketing copy or images are republished as RigBd's own.
+- **Trademarks** — product names and brands belong to their respective owners. RigBd is an independent academic/portfolio project and is not affiliated with or endorsed by any brand or retailer.
+- **Course context** — built for GED 1005 (AI Literacy and Prompt Engineering) at United International University; AI is used only for intent extraction and every prompt is logged in [`docs/PROMPTS.md`](docs/PROMPTS.md).
+
+## Contributing & security
+
+Contributions, bug reports and suggestions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, branch/commit conventions and the checks required before opening a PR, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations.
+
+Please report security issues privately — see [`SECURITY.md`](SECURITY.md). Do not open a public issue for vulnerabilities or paste secrets into issues/PRs.
+
+## License
+
+Released under the [MIT License](LICENSE). © 2026 Atikur Rahaman.

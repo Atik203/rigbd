@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Live storefront
+    url: https://rigbd-web.vercel.app/
+    about: Try the deployed app before filing an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/Atik203/rigbd/security/advisories/new
+    about: Please report security issues privately — do not open a public issue.
+  - name: Roadmap, blueprint & docs
+    url: https://github.com/Atik203/rigbd/blob/main/ROADMAP.md
+    about: Check what is already planned before requesting a feature.

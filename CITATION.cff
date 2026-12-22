@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you reference this project in academic work, please cite it using these metadata."
+title: "RigBd — Tech Shop & Custom PC Builder"
+type: software
+authors:
+  - family-names: Rahaman
+    given-names: Atikur
+license: MIT
+repository-code: "https://github.com/Atik203/rigbd"
+url: "https://rigbd-web.vercel.app/"
+version: 0.9.0
+date-released: 2026-12-23
+keywords:
+  - e-commerce
+  - pc-builder
+  - nextjs
+  - express
+  - supabase
+  - postgresql
+  - stripe
+  - openai
+  - bangladesh
+abstract: >-
+  A single-vendor tech shop and custom PC builder with an AI Build Advisor that
+  extracts buying intent from English, Bangla or Banglish and a deterministic
+  RigCheck engine that verifies part compatibility, stock and budget.

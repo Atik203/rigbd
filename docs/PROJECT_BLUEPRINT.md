@@ -289,7 +289,7 @@ rigbd/
 | OpenAI via official `openai` SDK | Raw `fetch` to `/v1/chat/completions`; `gpt-6-luna` compatible (`max_completion_tokens`, no fixed temperature for modern models) | 🔁 ✅ |
 | API + WS on Render/Railway | API runs as Vercel serverless function (`apps/api/vercel.json`, `api/index.ts`, region `sin1`, `maxDuration 30`); DB on Supabase | 🔁 |
 | Vitest + Supertest + Playwright in repo | Vitest only (7 RigCheck tests); Playwright scripts used ad hoc outside repo | 🟡 |
-| GitHub Actions CI | `ci.yml`: install → typecheck → build → API tests (main + production) | 🟡 (no lint/eval/E2E) |
+| GitHub Actions CI | `ci.yml`: install → typecheck → web lint → unit tests → build on push/PR (`main` + `production`), concurrency cancel | ✅ core / 🟡 no eval/E2E |
 
 ---
 

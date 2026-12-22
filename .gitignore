@@ -19,3 +19,9 @@ research/raw/*
 
 .vercel
 .env*
+
+# Python research scripts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

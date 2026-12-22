@@ -6,7 +6,14 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
-### Added — Zone delivery + Cash on Delivery, checkout/orders v2, invoice PDF & Stripe hardening (2026-12-23)
+### Changed — Repository presentation & open-source polish (2026-12-23)
+
+- **README rebuilt for GitHub** — brand banner, shields badges (live demo, CI, MIT, stack), fresh screenshots captured from the live deployment (`docs/screenshots/`), feature tour, Mermaid architecture diagram, tech-stack table, annotated repo layout, and accurate getting-started, environment, demo-account, API, role, testing, deployment, roadmap and docs sections plus an AI evaluation summary. Live demo passwords are no longer printed in the README — local defaults live in `.env.example` and real credentials in gitignored `.env.local`.
+- **Community & GitHub configuration** — added `.github/CODEOWNERS`, Dependabot (pnpm workspace + GitHub Actions), issue-template `config.yml` with contact links, and `CITATION.cff`; refreshed `CONTRIBUTING.md` and `SECURITY.md` branch/verification wording; added `package.json` metadata (`description`, `version`, `license`, `repository`, `homepage`, `engines`, `test` script).
+- **CI** — workflow now runs `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build` on pushes to `main`/`production` and on pull requests, with concurrency cancellation and read-only permissions.
+- **Hygiene** — removed tracked `scripts/research/__pycache__/*.pyc` files and ignored Python caches; fixed the `.env.example` header; updated GitHub repo description and topics.
+
+### Added - Zone delivery + Cash on Delivery, checkout/orders v2, invoice PDF & Stripe hardening (2026-12-23)
 
 - **Delivery zones & Cash on Delivery** — migration `20261223140000_delivery_zones_cod.sql` adds `orders.delivery_zone` (`inside_dhaka` / `outside_dhaka`) and `orders.payment_method` (`online` / `cod`). Delivery is **৳80 inside Dhaka, ৳130 outside Dhaka** (free-delivery threshold retired; cart zone toggle + `?zone=` handoff). Checkout offers **Cash on Delivery** (default) or **Pay online (card via Stripe)**; COD orders are created unpaid with provider `cod`, skip PaymentIntent, and are auto-marked paid when the staff fulfilment status reaches delivered. Cart/checkout/home/PDP/footer/banner copy updated.
 - **Checkout v2** — rewritten `/checkout`: accessible `<form>`, saved/new address with visible labels, district select + auto zone inference, phone/postcode inputs, delivery-area radios with fees, payment-method choice, sticky order summary, login/loading/empty/error states, online payment step with order summary retained.

@@ -1,7 +1,21 @@
 {
   "name": "rigbd",
+  "version": "0.9.0",
   "private": true,
+  "description": "RigBd — single-vendor tech shop and custom PC builder. Next.js + Express + Supabase, AI Build Advisor with deterministic RigCheck.",
+  "license": "MIT",
+  "homepage": "https://rigbd-web.vercel.app/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Atik203/rigbd.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Atik203/rigbd/issues"
+  },
   "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "prepare": "pnpm --filter @rigbd/shared build",
     "dev:web": "pnpm --filter @rigbd/web dev",
@@ -9,6 +23,7 @@
     "build": "pnpm --filter @rigbd/shared build && pnpm --filter @rigbd/api build && pnpm --filter @rigbd/web build",
     "seed": "pnpm --filter @rigbd/api seed",
     "typecheck": "pnpm --filter @rigbd/shared typecheck && pnpm --filter @rigbd/api typecheck && pnpm --filter @rigbd/web typecheck",
-    "lint": "pnpm --filter @rigbd/web lint"
+    "lint": "pnpm --filter @rigbd/web lint",
+    "test": "pnpm --filter @rigbd/api test"
   }
 }

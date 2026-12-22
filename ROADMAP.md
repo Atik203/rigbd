@@ -250,16 +250,16 @@ Source: `https://www.startech.com.bd/tool/pc_builder` (own copy and UX observati
 | Unit tests | 🟡 7 RigCheck tests | Add tests for C3/C5/C6/C8/C9/C10, partial builds, builder brand/use cases, detailed check responses |
 | API integration tests | ⛔ | Vitest + Supertest against test DB for auth/authz matrix (customer vs staff vs manager vs admin), cart/checkout/webhook idempotency, builds check/manual/add-to-cart |
 | E2E | ⛔ | Playwright smoke: login → catalog → PDP → cart → checkout (mock provider) → order; Build Advisor; Manual builder; admin team create/deactivate |
-| CI | 🟡 typecheck/build/7 tests | Add web lint, API tests, mock eval gate, optional Playwright job; AI eval script as CI artifact |
+| CI | ✅ core / 🟡 depth | `ci.yml` now runs install → typecheck → web lint → unit tests → build on push/PR to `main` and `production`, with concurrency cancellation. Remaining: API integration tests, mock eval gate, optional Playwright job, eval artifact |
 | AI evaluation | 🟡 real `gpt-6-luna` run done | Add latency/tokens/F1/error taxonomy, v2 prompt comparison, per-model table; keep generated report in docs |
 | `docs/ARCHITECTURE.md` | ⛔ | As-built diagram (web/API/Vercel/Supabase/Stripe/OpenAI), auth, payments, RigCheck, data flow, failure modes |
 | `docs/DEMO_SCRIPT.md` | ⛔ | 3-min live demo script: Build Advisor (BN/EN), Manual builder RigCheck, swap, add to cart, checkout → order/invoice, staff fulfilment, admin team/offers |
 | `docs/DATA_SOURCES.md` | ⛔ | Research method, robots/rate limits, rewriting, image licensing status + attribution, price snapshots |
 | `scripts/backup.ts` | ⛔ | Export schema + key tables (or pg_dump wrapper), restore runbook, documented Supabase backup/PITR |
-| README | 🟡 | Add architecture diagram, screenshots/GIF, evaluation summary, test commands, single-vendor roles, roadmap link; remove live admin password |
-| Screenshots / slides / video | ⛔ | Capture v2 home, PDP, Spec Bench, Build Advisor, Manual builder, staff queue, admin team, invoice; slide deck + demo video |
+| README | ✅ | Rebuilt: brand banner, shields badges, live screenshots, feature tour, mermaid architecture, env table, API overview, AI eval summary, role matrix, roadmap and docs index. No live passwords published (demo creds stay in `.env.local` / `.env.example`) |
+| Screenshots / slides / video | 🟡 | Live v2 home, catalog, PDP, Build Advisor and admin captured in `docs/screenshots/` + `docs/assets/banner.jpg`; still to capture Manual builder, Spec Bench, staff queue, admin team, invoice; slide deck + demo video pending |
 | Portfolio evidence pack | ⛔ | Case study linking artifacts: prompt/model matrix, eval report, error taxonomy, injection probes, `ai_runs` sample, latency/cost, clean-clone proof, contribution split |
-| Repo hygiene | 🟡 | Make repo public at submission; align default branch with `production`; fix CONTRIBUTING/SECURITY branch wording; add `API_INTERNAL_URL` to `.env.example` |
+| Repo hygiene | 🟡 | Upgraded: repo description/topics, CODEOWNERS, Dependabot, issue-template config, CITATION.cff, `package.json` metadata, CONTRIBUTING/SECURITY branch wording aligned, tracked `__pycache__` removed. Remaining: make repo public at submission, optional default branch → `production`, branch protection, social preview |
 
 ---
 
