@@ -7,7 +7,8 @@ import { Check, LoaderCircle, ShieldCheck, Sparkles } from "lucide-react";
 
 import { ProductImage } from "@/components/product-image";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { apiClient, type BuildView, type SwapOption } from "@/lib/api";
+import { apiClient, type BuildView, type CartResult, type SwapOption } from "@/lib/api";
+import { emitCartChange } from "@/lib/cart-events";
 import { formatBDT } from "@/lib/format";
 
 const USES = ["gaming", "editing", "coding", "office", "streaming", "3d", "general"] as const;
@@ -38,6 +39,7 @@ export default function BuildAdvisorPage() {
   const [swapFor, setSwapFor] = useState<string | null>(null);
   const [swapOptions, setSwapOptions] = useState<SwapOption[]>([]);
   const [busyCat, setBusyCat] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [authed, setAuthed] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -158,13 +160,17 @@ export default function BuildAdvisorPage() {
   }
 
   async function addAllToCart() {
-    if (!build) return;
+    if (!build || adding) return;
+    setAdding(true);
     setError(null);
     try {
-      await apiClient(`/api/v1/builds/${build.id}/add-to-cart`, { method: "POST" });
+      const data = await apiClient<{ cart: CartResult }>(`/api/v1/builds/${build.id}/add-to-cart`, { method: "POST" });
+      emitCartChange(data.cart);
       setNotice("Entire build added to cart.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add build to cart");
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -183,7 +189,7 @@ export default function BuildAdvisorPage() {
   }
 
   const budgetNum = budget ? Number(budget) : null;
-  const shareUrl = build?.public_slug
+  const shareUrl = build?.public_slug && build.is_public
     ? `${typeof window !== "undefined" ? window.location.origin : ""}/build/${build.public_slug}`
     : null;
 
@@ -197,7 +203,7 @@ export default function BuildAdvisorPage() {
       </p>
       {authed === false ? (
         <p className="mt-4 rounded-[var(--radius)] border border-warning/50 bg-warning/10 px-4 py-3 text-sm text-warning" role="status">
-          <Link href="/login" className="font-semibold underline underline-offset-4">
+          <Link href="/login?next=/build-advisor" className="font-semibold underline underline-offset-4">
             Log in
           </Link>{" "}
           to extract intent and build your PC.
@@ -231,8 +237,8 @@ export default function BuildAdvisorPage() {
           {extractInfo ? (
             <span className="text-xs text-muted-foreground">
               {extractInfo.fallback
-                ? "AI unavailable → guided form"
-                : `${extractInfo.provider} · ${extractInfo.model} · confidence ${Math.round((extractInfo.intent?.confidence ?? 0) * 100)}%`}
+                ? "AI unavailable — continue with the guided form below"
+                : `Request parsed · confidence ${Math.round((extractInfo.intent?.confidence ?? 0) * 100)}%`}
             </span>
           ) : null}
         </div>
@@ -418,7 +424,9 @@ export default function BuildAdvisorPage() {
             </ul>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button size="lg" onClick={addAllToCart} >Add entire build to cart</Button>
+              <Button size="lg" onClick={addAllToCart} disabled={adding}>
+                {adding ? "Adding…" : "Add entire build to cart"}
+              </Button>
               <Link href="/cart" className={buttonVariants({ size: "lg", variant: "outline" })}>View cart</Link>
               {!build.is_public ? (
                 <Button size="lg" variant="ghost" onClick={shareBuild}>Make public &amp; share</Button>
