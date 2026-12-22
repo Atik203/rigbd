@@ -38,18 +38,44 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    apiClient<{ order: OrderView }>(`/api/v1/orders/${id}`)
-      .then((data) => {
-        if (!cancelled) setOrder(data.order);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load order");
-      });
+    let timer: number | undefined;
+    let attempts = 0;
+
+    async function load(withSync: boolean) {
+      try {
+        const data = withSync
+          ? await apiClient<{ order: OrderView }>(`/api/v1/orders/${id}/sync-payment`, { method: "POST" })
+          : await apiClient<{ order: OrderView }>(`/api/v1/orders/${id}`);
+        if (cancelled) return;
+        setOrder(data.order);
+        setError(null);
+        const awaitingStripe =
+          data.order.payment_status === "unpaid" && data.order.payment_provider === "stripe";
+        if (awaitingStripe && attempts < 20) {
+          attempts += 1;
+          setSyncing(true);
+          // Re-check directly with Stripe for the first few beats, then fall
+          // back to polling the order while the webhook catches up.
+          timer = window.setTimeout(() => void load(attempts <= 2), attempts <= 2 ? 1500 : 3000);
+        } else {
+          setSyncing(false);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSyncing(false);
+          setError(err instanceof Error ? err.message : "Could not load order");
+        }
+      }
+    }
+
+    void load(true);
     return () => {
       cancelled = true;
+      if (timer) window.clearTimeout(timer);
     };
   }, [id]);
 
@@ -100,6 +126,11 @@ export default function OrderDetailPage() {
         {String(address.street ?? "")}, {String(address.city ?? "")}
         {address.district ? `, ${String(address.district)}` : ""}
       </p>
+      {syncing && order.payment_status === "unpaid" && order.payment_provider === "stripe" ? (
+        <p role="status" className="mt-3 rounded-[var(--radius)] border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+          Confirming your payment with Stripe… this usually takes a few seconds.
+        </p>
+      ) : null}
 
       <div className="mt-6 flex flex-col gap-4">
         {order.sub_orders.map((sub) => (

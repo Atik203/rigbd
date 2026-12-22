@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { AUTH_COOKIE, type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
 import { getDb } from "./db";
-import { confirmOrderPaid, createPaymentIntent, paymentMode } from "./payments";
+import { confirmOrderPaid, createPaymentIntent, paymentMode, syncStripePayment } from "./payments";
 import { randomUUID } from "node:crypto";
 
 import jwt from "jsonwebtoken";
@@ -837,6 +837,22 @@ export function registerRoutes(app: Express): void {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     ok(res, { order });
+  }));
+
+  app.post("/api/v1/orders/:id/sync-payment", requireAuth, wrap(async (req, res) => {
+    const order = await loadOrder(req.params.id);
+    if (!order || (order.user_id !== req.user!.id && req.user!.role !== "admin")) {
+      return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    if (order.payment_status === "unpaid" && order.payment_provider === "stripe") {
+      await syncStripePayment({
+        id: String(order.id),
+        payment_ref: (order.payment_ref as string | null) ?? null,
+        total: Number(order.total),
+        payment_status: String(order.payment_status),
+      });
+    }
+    ok(res, { order: await loadOrder(order.id) });
   }));
 
   app.post("/api/v1/orders/:id/cancel", requireAuth, wrap(async (req, res) => {

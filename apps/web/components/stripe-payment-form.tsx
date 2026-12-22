@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { apiClient } from "@/lib/api";
 
 let stripePromise: Promise<Stripe | null> | null = null;
 
@@ -33,6 +34,9 @@ function InnerForm({ clientSecret, orderId }: { clientSecret: string; orderId: s
       setError(stripeError.message ?? "Payment failed");
       return;
     }
+    // Reconcile with Stripe immediately instead of waiting for the webhook,
+    // so the order page shows "Paid" on first paint.
+    await apiClient(`/api/v1/orders/${orderId}/sync-payment`, { method: "POST" }).catch(() => null);
     router.push(`/orders/${orderId}`);
     router.refresh();
   }
@@ -77,7 +81,22 @@ export function StripePaymentForm({
   }
 
   return (
-    <Elements stripe={promise} options={{ clientSecret, appearance: { theme: "stripe" } }}>
+    <Elements
+      stripe={promise}
+      options={{
+        clientSecret,
+        appearance: {
+          theme: "flat",
+          variables: {
+            colorPrimary: "#a65a0b",
+            colorText: "#0b1f18",
+            colorBackground: "#ffffff",
+            borderRadius: "8px",
+            fontFamily: "system-ui, sans-serif",
+          },
+        },
+      }}
+    >
       <InnerForm clientSecret={clientSecret} orderId={orderId} />
     </Elements>
   );

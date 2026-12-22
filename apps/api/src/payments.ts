@@ -64,6 +64,38 @@ export async function confirmOrderPaid(orderId: string): Promise<boolean> {
   return existing?.payment_status === "paid";
 }
 
+/**
+ * Reconcile an order's payment synchronously with Stripe. The webhook remains
+ * the source of truth for async events, but calling this right after
+ * `confirmPayment` (or while the buyer waits on the order page) removes the
+ * perceived delay between paying and seeing "Paid".
+ */
+export async function syncStripePayment(order: {
+  id: string;
+  payment_ref: string | null;
+  total: number;
+  payment_status: string;
+}): Promise<boolean> {
+  if (order.payment_status === "paid") return true;
+  if (paymentMode() !== "stripe" || !order.payment_ref || !order.payment_ref.startsWith("pi_")) return false;
+  try {
+    const pi = await stripeClient().paymentIntents.retrieve(order.payment_ref);
+    const expectedAmount = Math.round(Number(order.total) * 100);
+    if (
+      pi.status === "succeeded" &&
+      pi.metadata?.order_id === order.id &&
+      pi.amount === expectedAmount &&
+      pi.currency === "bdt"
+    ) {
+      await confirmOrderPaid(order.id);
+      return true;
+    }
+  } catch {
+    // Transient Stripe error — the signed webhook will reconcile the order.
+  }
+  return false;
+}
+
 /** Mount BEFORE express.json() so the raw body is preserved for signature checks. */
 export function registerStripeWebhook(app: Express): void {
   app.post(
