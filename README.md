@@ -6,12 +6,7 @@ Banglish), confirm the extracted intent, and get a compatibility-verified build
 from real catalog parts. AI is scoped to one step — OpenAI intent extraction;
 selection, pricing and compatibility are deterministic code.
 
-**Live**
-
-| | URL |
-|---|---|
-| Storefront | https://rigbd-web-atikurrahaman0304gmailcoms-projects.vercel.app |
-| API | https://rigbd-api-atikurrahaman0304gmailcoms-projects.vercel.app/api/v1/health |
+**Live:** https://rigbd-web.vercel.app/
 
 Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a
 portfolio piece. See `docs/PROJECT_BLUEPRINT.md` for the full plan and decisions,
