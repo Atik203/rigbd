@@ -54,7 +54,7 @@ const DEFAULT_BANNERS = [
     badge: "20 departments",
     title: "From the first CPU to the final cable.",
     subtitle:
-      "Processors, graphics cards, monitors, laptops and gaming gear from independent shops across Bangladesh — all in one cart.",
+      "Processors, graphics cards, monitors, laptops and gaming gear — all stocked, sold and shipped by RigBd.",
     theme: "ink",
     cta_label: "Shop all products",
     cta_href: "/catalog",
@@ -67,7 +67,7 @@ const DEFAULT_BANNERS = [
     placement: "home_promo",
     badge: "Delivery",
     title: "Free delivery over ৳50,000",
-    subtitle: "Delivery across Bangladesh. Orders under ৳50,000 pay ৳60 per seller.",
+    subtitle: "Delivery across Bangladesh. Orders under ৳50,000 pay a flat ৳60 delivery fee.",
     theme: "copper",
     cta_label: "Browse the catalog",
     cta_href: "/catalog",

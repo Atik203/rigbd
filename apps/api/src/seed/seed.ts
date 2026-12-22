@@ -78,22 +78,24 @@ async function main(): Promise<void> {
     for (const [field, type] of Object.entries(def.fields)) specSchema[field] = { type };
     const [row] = await sql`
       insert into categories (name, slug, description, spec_schema, sort_order)
-      values (${def.name}, ${slug}, ${`${def.name} products at RigBd (demo catalog)`}, ${sql.json(specSchema as never)}, ${order + 1})
+      values (${def.name}, ${slug}, ${`${def.name} products at RigBd`}, ${sql.json(specSchema as never)}, ${order + 1})
       on conflict (slug) do update set name = excluded.name, spec_schema = excluded.spec_schema, sort_order = excluded.sort_order
       returning id`;
     categoryIds.set(slug, row.id);
   }
   console.log(`categories: ${categoryIds.size}`);
 
-  // demo users
+  // Single-vendor: RigBd team roles (customer / staff / manager / admin).
   const demoUsers = [
     { name: "RigBd Admin", email: "admin@rigbd.demo", password: "Admin@1234", role: "admin" },
+    { name: "Nusrat Jahan", email: "manager@rigbd.demo", password: "Manager@1234", role: "manager" },
+    { name: "Tanvir Hasan", email: "staff@rigbd.demo", password: "Staff@1234", role: "staff" },
     { name: "Arif Hossain", email: "customer@rigbd.demo", password: "Customer@1234", role: "customer" },
     ...DEMO_SELLERS.map((s, i) => ({
-      name: ["Rezaul Karim", "Nadia Islam", "Sabbir Rahman", "Fahim Chowdhury"][i] ?? `Seller ${i + 1}`,
+      name: ["Rezaul Karim", "Nadia Islam", "Sabbir Rahman", "Fahim Chowdhury"][i] ?? `RigBd Operations ${i + 1}`,
       email: s.email,
-      password: "Seller@1234",
-      role: "seller",
+      password: "Staff@1234",
+      role: "staff",
     })),
   ];
   const userIds = new Map<string, string>();
@@ -112,7 +114,7 @@ async function main(): Promise<void> {
   for (const s of DEMO_SELLERS) {
     const [row] = await sql`
       insert into sellers (user_id, shop_name, slug, phone, location, description, status)
-      values (${userIds.get(s.email)!}, ${s.shopName}, ${s.slug}, '+8801700000001', 'Dhaka, Bangladesh', 'Demo seller shop for the RigBd academic demo.', 'approved')
+      values (${userIds.get(s.email)!}, ${s.shopName}, ${s.slug}, '+8801700000001', 'Dhaka, Bangladesh', 'RigBd internal inventory group.', 'approved')
       on conflict (user_id) do update set shop_name = excluded.shop_name, slug = excluded.slug, status = 'approved'
       returning id`;
     sellerIds.set(s.slot, row.id);

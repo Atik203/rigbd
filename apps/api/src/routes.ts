@@ -4,11 +4,9 @@ import {
   bannerUpdateSchema,
   loginSchema,
   paginationQuerySchema,
-  productCreateSchema,
   registerSchema,
   reviewSchema,
   intentSchema,
-  sellerApplySchema,
   slugify,
   type ApiResult,
 } from "@rigbd/shared";
@@ -77,6 +75,10 @@ export function registerRoutes(app: Express): void {
 
   function httpError(status: number, code: string, message: string): Error {
     return Object.assign(new Error(message), { statusCode: status, code });
+  }
+
+  function isTeamMember(role: string | undefined): boolean {
+    return role === "admin" || role === "manager" || role === "staff";
   }
 
   async function loadOrder(id: string): Promise<DbRow | null> {
@@ -384,122 +386,87 @@ export function registerRoutes(app: Express): void {
     ok(res, { review }, 201);
   }));
 
-  // ------------------------------------------------------------ seller
-  app.post("/api/v1/seller/apply", requireAuth, wrap(async (req, res) => {
-    const input = parse(sellerApplySchema, req.body);
-    const [existing] = await sql`select id from sellers where user_id = ${req.user!.id}`;
-    if (existing) return fail(res, 409, "ALREADY_SELLER", "You already have a seller application");
-    let slug = slugify(input.shopName) || "shop";
-    for (let i = 2; ; i++) {
-      const [taken] = await sql`select id from sellers where slug = ${slug}`;
-      if (!taken) break;
-      slug = `${slugify(input.shopName)}-${i}`;
+  // ------------------------------------------------------------ admin: team & roles
+  // RigBd is single-vendor: internal team accounts replace external sellers.
+  const TEAM_ROLE_VALUES = ["staff", "manager", "admin"] as const;
+  const ASSIGNABLE_ROLES = ["customer", "staff", "manager", "admin"] as const;
+
+  app.get("/api/v1/admin/users", requireRole("admin"), wrap(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const role = typeof req.query.role === "string" ? req.query.role : "";
+    let where = sql`where true`;
+    if (role) where = sql`${where} and role = ${role}`;
+    if (q) {
+      const pat = `%${q.replace(/[%_]/g, "\\$&")}%`;
+      where = sql`${where} and (name ilike ${pat} or email ilike ${pat})`;
     }
-    const [seller] = await sql`
-      insert into sellers (user_id, shop_name, slug, phone, location, description)
-      values (${req.user!.id}, ${input.shopName}, ${slug}, ${input.phone}, ${input.location ?? null}, ${input.description ?? null})
-      returning *`;
-    ok(res, { seller }, 201);
-  }));
-
-  app.get("/api/v1/seller/me", requireAuth, wrap(async (req, res) => {
-    const [seller] = await sql`select * from sellers where user_id = ${req.user!.id}`;
-    if (!seller) return fail(res, 404, "NOT_FOUND", "No seller profile");
-    ok(res, { seller });
-  }));
-
-  app.get("/api/v1/seller/products", requireRole("seller"), wrap(async (req, res) => {
-    const [seller] = await sql`select id, status from sellers where user_id = ${req.user!.id}`;
-    if (!seller) return fail(res, 404, "NOT_FOUND", "No seller profile");
     const rows = await sql`
-      select p.*, c.name as category_name from products p
-      join categories c on c.id = p.category_id
-      where p.seller_id = ${seller.id} order by p.created_at desc`;
-    ok(res, { items: rows, seller_status: seller.status });
-  }));
-
-  app.post("/api/v1/seller/products", requireRole("seller"), wrap(async (req, res) => {
-    const input = parse(productCreateSchema, req.body);
-    const [seller] = await sql`select id, status from sellers where user_id = ${req.user!.id}`;
-    if (!seller) return fail(res, 404, "NOT_FOUND", "No seller profile");
-    if (seller.status !== "approved") return fail(res, 403, "SELLER_NOT_APPROVED", "Seller account is not approved yet");
-    const [cat] = await sql`select id from categories where id = ${input.categoryId}`;
-    if (!cat) return fail(res, 400, "INVALID_CATEGORY", "Category not found");
-    let slug = slugify(input.name) || "product";
-    for (let i = 2; ; i++) {
-      const [taken] = await sql`select id from products where slug = ${slug}`;
-      if (!taken) break;
-      slug = `${slugify(input.name)}-${i}`;
-    }
-    const [product] = await sql`
-      insert into products (seller_id, category_id, name, slug, brand, description, price, compare_at_price, stock, image_urls, specs, approval_status)
-      values (${seller.id}, ${input.categoryId}, ${input.name}, ${slug}, ${input.brand ?? null}, ${input.description ?? null},
-              ${input.price}, ${input.compareAtPrice ?? null}, ${input.stock}, ${input.imageUrls ?? []}, ${sql.json((input.specs ?? {}) as never)}, 'pending')
-      returning *`;
-    ok(res, { product }, 201);
-  }));
-
-  app.patch("/api/v1/seller/products/:id", requireRole("seller"), wrap(async (req, res) => {
-    const input = parse(productCreateSchema.partial(), req.body);
-    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
-    const [cur] = await sql`select * from products where id = ${req.params.id} and seller_id = ${seller?.id ?? null}`;
-    if (!cur) return fail(res, 404, "NOT_FOUND", "Product not found");
-    const [product] = await sql`
-      update products set
-        name = ${input.name ?? cur.name},
-        brand = ${input.brand !== undefined ? input.brand : cur.brand},
-        description = ${input.description !== undefined ? input.description : cur.description},
-        price = ${input.price ?? cur.price},
-        compare_at_price = ${input.compareAtPrice !== undefined ? input.compareAtPrice : cur.compare_at_price},
-        stock = ${input.stock ?? cur.stock},
-        category_id = ${input.categoryId ?? cur.category_id},
-        image_urls = ${input.imageUrls ?? cur.image_urls},
-        specs = ${input.specs !== undefined ? sql.json(input.specs as never) : cur.specs}
-      where id = ${cur.id} returning *`;
-    ok(res, { product });
-  }));
-
-  app.patch("/api/v1/seller/products/:id/stock", requireRole("seller"), wrap(async (req, res) => {
-    const input = parse(z.object({ stock: z.number().int().min(0) }), req.body);
-    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
-    const [product] = await sql`
-      update products set stock = ${input.stock}
-      where id = ${req.params.id} and seller_id = ${seller?.id ?? null} returning *`;
-    if (!product) return fail(res, 404, "NOT_FOUND", "Product not found");
-    ok(res, { product });
-  }));
-
-  app.delete("/api/v1/seller/products/:id", requireRole("seller"), wrap(async (req, res) => {
-    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
-    const rows = await sql`
-      update products set is_active = false
-      where id = ${req.params.id} and seller_id = ${seller?.id ?? null} returning id`;
-    if (!rows.length) return fail(res, 404, "NOT_FOUND", "Product not found");
-    ok(res, { deleted: true });
-  }));
-
-  // ------------------------------------------------------------ admin
-  app.get("/api/v1/admin/sellers", requireRole("admin"), wrap(async (_req, res) => {
-    const rows = await sql`
-      select s.*, u.name as user_name, u.email as user_email
-      from sellers s join users u on u.id = s.user_id order by s.created_at desc`;
+      select id, name, email, phone, role, is_active, created_at
+      from users ${where}
+      order by (role = 'customer') asc, role asc, created_at desc
+      limit 200`;
     ok(res, { items: rows });
   }));
 
-  app.patch("/api/v1/admin/sellers/:id", requireRole("admin"), wrap(async (req, res) => {
-    const input = parse(z.object({ status: z.enum(["pending", "approved", "suspended"]) }), req.body);
-    const [seller] = await sql.begin(async (tx) => {
-      const updated = await tx`update sellers set status = ${input.status} where id = ${req.params.id} returning *`;
-      if (updated.length) {
-        await tx`update users set role = ${input.status === "approved" ? "seller" : "customer"} where id = ${updated[0].user_id}`;
-      }
-      return updated;
-    });
-    if (!seller) return fail(res, 404, "NOT_FOUND", "Seller not found");
-    ok(res, { seller });
+  app.post("/api/v1/admin/users", requireRole("admin"), wrap(async (req, res) => {
+    const input = parse(
+      z.object({
+        name: z.string().trim().min(2).max(120),
+        email: z.string().trim().toLowerCase().email(),
+        password: z.string().min(8).max(128),
+        role: z.enum(TEAM_ROLE_VALUES),
+      }),
+      req.body,
+    );
+    const existing = await sql`select id from users where email = ${input.email}`;
+    if (existing.length) return fail(res, 409, "EMAIL_TAKEN", "An account with this email already exists");
+    const passwordHash = await hashPassword(input.password);
+    const [user] = await sql`
+      insert into users (name, email, password_hash, role)
+      values (${input.name}, ${input.email}, ${passwordHash}, ${input.role})
+      returning id, name, email, role, is_active, created_at`;
+    ok(res, { user }, 201);
   }));
 
-  app.get("/api/v1/admin/products", requireRole("admin"), wrap(async (req, res) => {
+  app.patch("/api/v1/admin/users/:id", requireRole("admin"), wrap(async (req, res) => {
+    const input = parse(
+      z
+        .object({
+          role: z.enum(ASSIGNABLE_ROLES).optional(),
+          isActive: z.boolean().optional(),
+        })
+        .refine((v) => v.role !== undefined || v.isActive !== undefined, { message: "role or isActive is required" }),
+      req.body,
+    );
+    const [target] = (await sql`select id, name, email, role, is_active, created_at from users where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!target) return fail(res, 404, "NOT_FOUND", "User not found");
+    const nextRole = input.role ?? String(target.role);
+    const nextActive = input.isActive ?? Boolean(target.is_active);
+    if (String(target.id) === req.user!.id && (nextRole !== target.role || !nextActive)) {
+      return fail(res, 409, "SELF_CHANGE", "You cannot change your own role or deactivate your own account");
+    }
+    if (target.role === "admin" && target.is_active && (nextRole !== "admin" || !nextActive)) {
+      const [{ total }] = (await sql`select count(*)::int as total from users where role = 'admin' and is_active = true`) as unknown as Array<{ total: number }>;
+      if (Number(total) <= 1) return fail(res, 409, "LAST_ADMIN", "At least one active admin account is required");
+    }
+    const [user] = await sql`
+      update users set role = ${nextRole}, is_active = ${nextActive}
+      where id = ${target.id}
+      returning id, name, email, role, is_active, created_at`;
+    ok(res, { user });
+  }));
+
+  app.post("/api/v1/admin/users/:id/reset-password", requireRole("admin"), wrap(async (req, res) => {
+    const input = parse(z.object({ password: z.string().min(8).max(128) }), req.body);
+    const [target] = await sql`select id from users where id = ${req.params.id}`;
+    if (!target) return fail(res, 404, "NOT_FOUND", "User not found");
+    const passwordHash = await hashPassword(input.password);
+    await sql`update users set password_hash = ${passwordHash} where id = ${target.id}`;
+    ok(res, { reset: true });
+  }));
+
+  // ------------------------------------------------------------ admin: catalog
+  app.get("/api/v1/admin/products", requireRole("admin", "manager"), wrap(async (req, res) => {
     const approval = typeof req.query.approval === "string" ? req.query.approval : "";
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const hasOffer = req.query.offer === "1" || req.query.offer === "true";
@@ -521,7 +488,7 @@ export function registerRoutes(app: Express): void {
     ok(res, { items: rows });
   }));
 
-  app.get("/api/v1/admin/products/:id", requireRole("admin"), wrap(async (req, res) => {
+  app.get("/api/v1/admin/products/:id", requireRole("admin", "manager"), wrap(async (req, res) => {
     const [product] = await sql`
       select p.*, c.name as category_name, c.slug as category_slug, s.shop_name as seller_shop_name
       from products p join categories c on c.id = p.category_id
@@ -531,7 +498,7 @@ export function registerRoutes(app: Express): void {
     ok(res, { product });
   }));
 
-  app.patch("/api/v1/admin/products/:id", requireRole("admin"), wrap(async (req, res) => {
+  app.patch("/api/v1/admin/products/:id", requireRole("admin", "manager"), wrap(async (req, res) => {
     const input = parse(
       z
         .object({
@@ -580,12 +547,12 @@ export function registerRoutes(app: Express): void {
   }));
 
   // ------------------------------------------------------------ admin banners
-  app.get("/api/v1/admin/banners", requireRole("admin"), wrap(async (_req, res) => {
+  app.get("/api/v1/admin/banners", requireRole("admin", "manager"), wrap(async (_req, res) => {
     const banners = await sql`select * from banners order by placement asc, sort_order asc, created_at desc`;
     ok(res, { banners });
   }));
 
-  app.post("/api/v1/admin/banners", requireRole("admin"), wrap(async (req, res) => {
+  app.post("/api/v1/admin/banners", requireRole("admin", "manager"), wrap(async (req, res) => {
     const input = parse(bannerCreateSchema, req.body);
     const startsAt = toIsoOrNull(input.startsAt);
     const endsAt = toIsoOrNull(input.endsAt);
@@ -603,7 +570,7 @@ export function registerRoutes(app: Express): void {
     ok(res, { banner }, 201);
   }));
 
-  app.patch("/api/v1/admin/banners/:id", requireRole("admin"), wrap(async (req, res) => {
+  app.patch("/api/v1/admin/banners/:id", requireRole("admin", "manager"), wrap(async (req, res) => {
     const input = parse(bannerUpdateSchema, req.body);
     const [existing] = await sql`select * from banners where id = ${req.params.id}`;
     if (!existing) return fail(res, 404, "NOT_FOUND", "Banner not found");
@@ -636,16 +603,16 @@ export function registerRoutes(app: Express): void {
     ok(res, { banner });
   }));
 
-  app.delete("/api/v1/admin/banners/:id", requireRole("admin"), wrap(async (req, res) => {
+  app.delete("/api/v1/admin/banners/:id", requireRole("admin", "manager"), wrap(async (req, res) => {
     const [banner] = await sql`delete from banners where id = ${req.params.id} returning id`;
     if (!banner) return fail(res, 404, "NOT_FOUND", "Banner not found");
     ok(res, { id: banner.id });
   }));
 
-  app.get("/api/v1/admin/stats", requireRole("admin"), wrap(async (_req, res) => {
+  app.get("/api/v1/admin/stats", requireRole("admin", "manager"), wrap(async (_req, res) => {
     const [users] = await sql`select count(*)::int as total from users`;
+    const [teamUsers] = await sql`select count(*)::int as total from users where role in ('staff', 'manager', 'admin')`;
     const [products] = await sql`select count(*)::int as total from products`;
-    const [pendingSellers] = await sql`select count(*)::int as total from sellers where status = 'pending'`;
     const [pendingProducts] = await sql`select count(*)::int as total from products where approval_status = 'pending'`;
     const [liveBanners] = await sql`
       select count(*)::int as total from banners
@@ -661,8 +628,8 @@ export function registerRoutes(app: Express): void {
       from orders`;
     ok(res, {
       users: users.total,
+      team_users: teamUsers.total,
       products: products.total,
-      pending_sellers: pendingSellers.total,
       pending_products: pendingProducts.total,
       live_banners: liveBanners.total,
       live_deals: liveDeals.total,
@@ -684,8 +651,9 @@ export function registerRoutes(app: Express): void {
       where ci.user_id = ${userId} and p.is_active = true and p.approval_status = 'approved'
       order by ci.created_at asc`) as unknown as DbRow[];
     const subtotal = items.reduce((sum, row) => sum + Number(row.price) * Number(row.quantity ?? 0), 0);
-    const sellersCount = new Set(items.map((i) => i.seller_id)).size;
-    const deliveryFee = subtotal === 0 || subtotal >= 50000 ? 0 : 60 * sellersCount;
+    // Single-vendor delivery: flat ৳60 below ৳50,000, free at or above it.
+    const sellersCount = items.length ? 1 : 0;
+    const deliveryFee = subtotal === 0 || subtotal >= 50000 ? 0 : 60;
     return { items, subtotal, deliveryFee, total: subtotal + deliveryFee, sellersCount };
   }
 
@@ -816,7 +784,7 @@ export function registerRoutes(app: Express): void {
     if (paymentMode() !== "mock") return fail(res, 403, "MOCK_DISABLED", "Mock payments are disabled when Stripe is configured");
     const input = parse(z.object({ orderId: z.string().uuid() }), req.body);
     const [order] = await sql`select * from orders where id = ${input.orderId}`;
-    if (!order || (order.user_id !== req.user!.id && req.user!.role !== "admin")) {
+    if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     const paid = await confirmOrderPaid(order.id);
@@ -833,15 +801,17 @@ export function registerRoutes(app: Express): void {
 
   app.get("/api/v1/orders/:id", requireAuth, wrap(async (req, res) => {
     const order = await loadOrder(req.params.id);
-    if (!order || (order.user_id !== req.user!.id && req.user!.role !== "admin")) {
+    if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     ok(res, { order });
   }));
 
   app.post("/api/v1/orders/:id/sync-payment", requireAuth, wrap(async (req, res) => {
-    const order = await loadOrder(req.params.id);
-    if (!order || (order.user_id !== req.user!.id && req.user!.role !== "admin")) {
+    const [order] = (await sql`
+      select id, user_id, payment_status, payment_provider, payment_ref, total
+      from orders where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     if (order.payment_status === "unpaid" && order.payment_provider === "stripe") {
@@ -857,7 +827,7 @@ export function registerRoutes(app: Express): void {
 
   app.post("/api/v1/orders/:id/cancel", requireAuth, wrap(async (req, res) => {
     const existing = await loadOrder(req.params.id);
-    if (!existing || (existing.user_id !== req.user!.id && req.user!.role !== "admin")) {
+    if (!existing || (existing.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     const subs = existing.sub_orders as DbRow[];
@@ -890,24 +860,24 @@ export function registerRoutes(app: Express): void {
     cancelled: [],
   };
 
-  app.get("/api/v1/seller/orders", requireRole("seller"), wrap(async (req, res) => {
-    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
-    if (!seller) return fail(res, 404, "NOT_FOUND", "No seller profile");
-    const subs = await sql`
+  // Internal fulfilment queue (single-vendor ops): one RigBd team across all orders.
+  app.get("/api/v1/admin/fulfilment", requireRole("admin", "manager", "staff"), wrap(async (_req, res) => {
+    const subs = (await sql`
       select so.*, o.order_number, o.user_id as buyer_id, o.payment_status as order_payment_status,
-             o.total as order_total, o.created_at as order_created_at, u.email as buyer_email
+             o.total as order_total, o.created_at as order_created_at, o.shipping_address,
+             u.email as buyer_email, u.name as buyer_name, u.phone as buyer_phone
       from sub_orders so
       join orders o on o.id = so.order_id
       join users u on u.id = o.user_id
-      where so.seller_id = ${seller.id} order by so.created_at desc limit 100`;
+      order by so.created_at desc limit 100`) as unknown as DbRow[];
     for (const sub of subs) {
-      (sub as Record<string, unknown>).items = await sql`
+      sub.items = await sql`
         select * from order_items where sub_order_id = ${sub.id} order by created_at asc`;
     }
     ok(res, { items: subs });
   }));
 
-  app.patch("/api/v1/seller/orders/:id/status", requireRole("seller"), wrap(async (req, res) => {
+  app.patch("/api/v1/admin/fulfilment/:id/status", requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
     const input = parse(
       z.object({
         status: z.enum(["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered", "cancelled"]),
@@ -916,23 +886,40 @@ export function registerRoutes(app: Express): void {
       }),
       req.body,
     );
-    const [seller] = await sql`select id from sellers where user_id = ${req.user!.id}`;
-    const [cur] = await sql`select * from sub_orders where id = ${req.params.id} and seller_id = ${seller?.id ?? null}`;
-    if (!cur) return fail(res, 404, "NOT_FOUND", "Sub-order not found");
-    const allowed = SUB_ORDER_FLOW[cur.status] ?? [];
-    if (input.status !== cur.status && !allowed.includes(input.status)) {
-      return fail(res, 400, "INVALID_TRANSITION", `Cannot move ${cur.status} → ${input.status}`);
+    const [cur] = (await sql`select * from sub_orders where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!cur) return fail(res, 404, "NOT_FOUND", "Fulfilment record not found");
+    if (input.status !== cur.status) {
+      const allowed = SUB_ORDER_FLOW[String(cur.status)] ?? [];
+      if (!allowed.includes(input.status)) {
+        return fail(res, 400, "INVALID_TRANSITION", `Cannot move ${cur.status} → ${input.status}`);
+      }
     }
-    const [sub] = await sql`
-      update sub_orders set
-        status = ${input.status},
-        tracking_code = ${input.trackingCode !== undefined ? input.trackingCode : cur.tracking_code},
-        courier = ${input.courier !== undefined ? input.courier : cur.courier}
-      where id = ${cur.id} returning *`;
+    const nextTracking = input.trackingCode !== undefined ? input.trackingCode : (cur.tracking_code as string | null);
+    if (input.status === "shipped" && !String(nextTracking ?? "").trim()) {
+      return fail(res, 400, "TRACKING_REQUIRED", "Add a tracking code before marking as shipped");
+    }
+    const sub = await sql.begin(async (tx) => {
+      const [updated] = await tx`
+        update sub_orders set
+          status = ${input.status},
+          tracking_code = ${nextTracking ?? null},
+          courier = ${input.courier !== undefined ? input.courier : cur.courier}
+        where id = ${cur.id} returning *`;
+      if (input.status === "cancelled" && cur.status !== "cancelled") {
+        const items = (await tx`
+          select product_id, quantity from order_items where sub_order_id = ${cur.id}`) as unknown as DbRow[];
+        for (const item of items) {
+          if (item.product_id) {
+            await tx`update products set stock = stock + ${item.quantity} where id = ${item.product_id}`;
+          }
+        }
+      }
+      return updated;
+    });
     ok(res, { sub_order: sub });
   }));
 
-  app.get("/api/v1/admin/orders", requireRole("admin"), wrap(async (_req, res) => {
+  app.get("/api/v1/admin/orders", requireRole("admin", "manager", "staff"), wrap(async (_req, res) => {
     const rows = await sql`
       select o.*, u.email as buyer_email, u.name as buyer_name
       from orders o join users u on u.id = o.user_id

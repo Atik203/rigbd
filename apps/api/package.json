@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx src/seed/seed.ts",
     "seed:merch": "tsx src/seed/merchandising.ts",
+    "seed:team": "tsx src/seed/team.ts",
     "eval:ai": "tsx src/ai/eval.ts",
     "test": "vitest run"
   },
