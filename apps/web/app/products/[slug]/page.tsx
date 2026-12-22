@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight, ChevronRight, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
 
 import { AddToCart } from "@/components/add-to-cart";
+import { FeatureStory } from "@/components/pdp/bench/feature-story";
 import { CompareTable } from "@/components/pdp/compare-table";
 import { DealCountdown } from "@/components/pdp/deal-countdown";
 import { GalleryStage } from "@/components/pdp/gallery-stage";
@@ -28,8 +29,9 @@ import {
 import { categoryMeta } from "@/lib/catalog";
 import { formatBDT } from "@/lib/format";
 import { getOffer } from "@/lib/offers";
+import { buildBenchModel, buildBenchSteps } from "@/lib/pdp/bench-model";
 import { buildGenericHighlights, buildHighlights } from "@/lib/pdp/highlights";
-import { buildSpecGroups, keySpecsFor } from "@/lib/pdp/specs";
+import { DEFAULT_STORY_CONFIG, PDP_STORY_CONFIG, buildSpecGroups, keySpecsFor } from "@/lib/pdp/specs";
 import { cn } from "@/lib/utils";
 
 const SITE_URL = "https://rigbd-web.vercel.app";
@@ -109,6 +111,9 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const hasSpecs = Object.keys(product.specs ?? {}).some((key) => hasSpecValue(product.specs[key]));
   const isComponent = COMPONENT_SLUGS.has(categorySlug);
   const hasOverview = Boolean(product.description) || highlights.length > 0;
+  const bench = buildBenchModel(product);
+  const benchSteps = bench ? buildBenchSteps(bench) : [];
+  const storyConfig = PDP_STORY_CONFIG[categorySlug] ?? DEFAULT_STORY_CONFIG;
 
   const subNavItems: SubNavItem[] = [
     ...(hasOverview ? [{ id: "overview", label: "Overview" }] : []),
@@ -338,7 +343,16 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       ) : null}
 
       <div className={hasOverview ? "mt-10 sm:mt-14" : ""}>
-        <SpecStory product={product} />
+        {bench && benchSteps.length >= 2 ? (
+          <FeatureStory
+            model={bench}
+            steps={benchSteps}
+            title={storyConfig.storyTitle}
+            intro={storyConfig.storyIntro}
+          />
+        ) : (
+          <SpecStory product={product} />
+        )}
       </div>
 
       <section id="specifications" className="pdp-anchor container-page pt-12 sm:pt-16" aria-labelledby="specifications-title">
