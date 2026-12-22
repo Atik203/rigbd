@@ -16,3 +16,6 @@ research/raw/*
 *.tsbuildinfo
 .ui-check/
 .vercel/
+
+.vercel
+.env*
