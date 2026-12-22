@@ -99,8 +99,10 @@ scripts/research/    Python research collectors/curators (not app runtime)
 - **Single-vendor rule:** no seller role, storefront seller links, shop pages
   or seller portal. Staff/manager/admin are internal RigBd accounts; Staff =
   fulfilment queue, Manager = + catalog/merch/orders, Admin = + team & roles.
-  Product copy says "Sold and shipped by RigBd"; delivery is flat ৳60 below
-  ৳50,000 (free at/above).
+  Product copy says "Sold and shipped by RigBd"; delivery is zone-based — Inside
+  Dhaka ৳80, Outside Dhaka ৳130 (no free threshold). Payments: Cash on Delivery
+  (paid when delivered) or online Stripe card (Pay now retries an unpaid order;
+  cancelling cancels the open PaymentIntent / refunds a paid Stripe order).
 - **Images:** `IMAGE_MODE=reference` (demo hotlink of `image_reference_url`
   with source credit) vs `licensed` (Supabase Storage bucket
   `product-images`). Public deploy must use licensed/permitted images.

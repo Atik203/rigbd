@@ -13,7 +13,7 @@
 | 🔁 | **Superseded / retired** — original plan intentionally changed (note explains) |
 | 🧭 | **Planned** — scoped in [ROADMAP.md](../ROADMAP.md), not started |
 
-> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~70% of this blueprint + redesign extras. Full gap list, priorities and the flagship Manual PC Builder plan: **[ROADMAP.md](../ROADMAP.md)**.
+> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~72% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices). Full gap list, priorities and the flagship Manual PC Builder plan: **[ROADMAP.md](../ROADMAP.md)**.
 >
 > **Scope correction (23 Dec 2026):** RigBd is a **single-vendor** e-commerce store, not a multi-vendor marketplace. There are no external sellers/shops. Every "seller" item below is marked 🔁 retired and converted to internal RigBd team roles (`customer`, `staff`, `manager`, `admin`).
 
@@ -27,7 +27,7 @@
 | Database / Storage | Supabase (PostgreSQL, Storage) ✅ hosted project · Supabase Storage bucket/uploads ⛔ (images are reference hotlinks today) |
 | ORM / driver | 🔁 Drizzle ORM was planned; actual: `postgres` (postgres.js) with a serialized per-process queue for the Supavisor pooler ✅ |
 | AI | **Scoped to one slice only:** intent extraction for Build Advisor via OpenAI Chat Completions (`fetch`, not the `openai` SDK — 🔁), model **`gpt-6-luna`** ✅, `mock` provider for dev/CI ✅; never selects products |
-| Payments | Stripe **test mode** (PaymentIntent + signed webhook) behind a provider abstraction ✅ (`mock` fallback for local/CI) |
+| Payments | Stripe **test mode** (PaymentIntent + signed webhook, immediate reconcile, retry payment) + **Cash on Delivery** behind a payment-provider abstraction ✅ (`mock` explicit for local/CI; fail-closed in production) |
 | Deploy | 🔁 Planned: Web → Vercel, API → Render/Railway. **As built:** Web → Vercel (`rigbd-web`), API → Vercel (`rigbd-api`, region `sin1`), DB → Supabase Cloud ✅ |
 | 3D / interaction | `three` + `@react-three/fiber` — home mainboard hero + GPU/monitor Spec Bench ✅ (extra, not in original plan) |
 
@@ -70,9 +70,9 @@ Registration creates a **Customer**. Team accounts are created by an Admin from 
 |---|---|---|
 | **User accounts** — register, login, profiles, Customer & Admin/Seller roles | Express auth with bcrypt (cost 12) + JWT httpOnly cookie; DB-checked `requireAuth`/`requireRole`; profile & addresses APIs; roles now `customer/staff/manager/admin` (Team & roles UI + admin user APIs ✅); session probe `/auth/session`; password change/reset ⛔; rate limiting ⛔ | 🟡 |
 | **Product catalog** — browse, search, filter by category, price, rating | 20 categories / 1,655 active SKUs; filters (category, brand, price, rating, availability, offers), sort, pagination; `ILIKE` + trigram-indexed search (not true FTS), live search suggestions; PDP with spec sheet, Spec Story, reviews (not purchase-gated), compare table, related, recently viewed, JSON-LD; 3D Spec Bench for GPU/monitor | 🟡 |
-| **Shopping cart** — add/remove, update qty, total cost | Server-side cart per user; quantity stepper with stock cap; live header badge; flat ৳60 delivery (free ≥ ৳50,000); "Add entire build to cart"; single-vendor copy; cart page redesigned | ✅ |
-| **Checkout & payment** — shipping details + secure online payment | Saved/new address, server-side price snapshots, transactional stock decrement, per-order fulfilment records, Stripe PaymentIntent + verified webhook, mock provider, immediate payment reconcile + order polling; checkout page still legacy UI (no `<form>`, no labels), no resume-pay, no invoice PDF, refunds not sent to Stripe | 🟡 |
-| **Order tracking** — past orders + current delivery status | Order history, order detail with per-shipment status timeline, tracking code & courier, cancel/restock; staff fulfilment queue with valid transitions; live updates via Socket.IO ⛔ (refresh/polling only) | 🟡 |
+| **Shopping cart** — add/remove, update qty, total cost | Server-side cart per user; quantity stepper with stock cap; live header badge; zone delivery toggle (Inside Dhaka ৳80 / Outside Dhaka ৳130); "Add entire build to cart"; single-vendor copy; cart page redesigned | ✅ |
+| **Checkout & payment** — shipping details + secure online payment | **Checkout v2**: accessible `<form>`, saved/new address with labels + district, delivery-area radios (৳80/৳130), **Cash on Delivery or Pay online (Stripe)**, sticky summary, server-side price snapshots, atomic stock; Stripe PaymentIntent + verified webhook, immediate reconcile, **Pay now retry** for pending orders; customer cancel cancels open PaymentIntent and issues real Stripe refund when paid; invoice PDF. Missing: 3DS-specific UI, checkout idempotency, returns/RMA, staff partial refunds | ✅ core / 🟡 edge cases |
+| **Order tracking** — past orders + current delivery status | **Orders v2** (filter tabs, thumbnails, COD/payment badges, invoice links) and **Order detail v2** (step timeline, courier/tracking card, COD collect info, Pay now panel, cancel confirm, Buy again, PDF invoice); staff fulfilment queue with valid transitions, tracking-required shipping, cancel/restock, COD auto-paid on delivery; live Socket.IO updates ⛔ (short polling only for pending online payment) | ✅ core / 🟡 events |
 | **Product management** — add/update/remove products, manage stock | Admin product moderation (approve/reject, set offer) + offers/banners CRUD; product edit form, spec-template-driven fields, stock bulk edit, image uploads ⛔ (seller product CRUD retired with seller role) | 🟡 |
 | **Messaging service** — real-time buyer ↔ support | `conversations`, `messages`, `message_reads` tables exist (unused); no routes, Socket.IO or UI; API is serverless so realtime needs polling/SSE or a long-lived host | ⛔ |
 | **Headline feature** | **Build Advisor (scoped AI) + RigCheck** — shipped pipeline; real-model eval run; **Manual PC Builder ⛔**; details in §4 | 🟡 |
@@ -334,7 +334,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Auth / users | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `GET /auth/me`, `PATCH /users/me`, `GET/POST/PATCH/DELETE /users/me/addresses` ✅ · `PATCH /users/me/password` ⛔ | 🟡 |
 | Catalog | `GET /categories`, `GET /products` (q, category, brand, minPrice, maxPrice, minRating, inStock, deal, sort, page), `GET /products/:slug`, `POST /products/:id/reviews`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home` ✅ · `GET /products/:id/compatible` ⛔ · standalone reviews list ⛔ | 🟡 |
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:id`, `DELETE /cart/items/:id`, `DELETE /cart` ✅ · `POST /cart/add-build` 🔁 now `POST /builds/:id/add-to-cart` | ✅ |
-| Orders & payment | `POST /checkout`, `POST /payments/webhook/stripe` (signed), `POST /payments/mock/confirm`, `GET /orders`, `GET /orders/:id`, `POST /orders/:id/sync-payment` (new), `POST /orders/:id/cancel` ✅ · invoice PDF ⛔ · resume-pay ⛔ · refunds API ⛔ | 🟡 |
+| Orders & payment | `POST /checkout` (cash on delivery or online, zone fee ৳80/৳130), `POST /payments/webhook/stripe` (signed + amount/ref/currency verified), `POST /payments/mock/confirm` (blocked for COD), `GET /orders`, `GET /orders/:id`, `POST /orders/:id/sync-payment`, `POST /orders/:id/pay` (resume/reuse PaymentIntent), `GET /orders/:id/invoice` (PDF), `POST /orders/:id/cancel` (real Stripe refund + open-intent cancel) ✅ · returns/refund API ⛔ | ✅ core / 🟡 returns |
 | Build Advisor | `POST /builds/extract` (AI), `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH /builds/:id`, `DELETE /builds/:id`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` ✅ · `POST /builds/check`, `/builds/parts`, `/builds/manual` 🧭 | 🟡 |
 | Team / fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status` ✅ (staff/manager/admin) · `GET/PATCH /admin/sellers`, `seller/*` 🔁 removed/retired | ✅ basic |
 | Admin | `GET/POST/PATCH /admin/users` + reset-password ✅ (admin) · `GET /admin/products`, `GET/PATCH /admin/products/:id` ✅ (admin/manager) · CRUD `/admin/banners` ✅ · `GET /admin/stats` ✅ · `GET /admin/orders` ✅ (team) · categories CRUD ⛔ · conversations/support ⛔ · reviews moderation ⛔ | 🟡 |
@@ -348,7 +348,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Workstream | Scope | Suggested owner | Status |
 |---|---|---|---|
 | **WS1 — Design system & storefront** | tokens/primitives, home, catalog, search/filter, product page, reviews UI, responsive polish, 3D hero + Spec Bench | Member A | ✅ redesign v2 shipped; 🟡 legacy pages remain |
-| **WS2 — Commerce UI** | Cart, checkout/payment, order history/tracking, account pages, invoice/returns | Member B | 🟡 cart v2 + payment reconcile live; checkout/orders UI redesign, account center, invoice pending |
+| **WS2 — Commerce UI** | Cart, checkout/payment, order history/tracking, account pages, invoice/returns | Member B | ✅ cart v2, checkout v2 (COD/zones), orders list + detail v2, PDF invoice, pay-again live; 🟡 account center, returns/RMA pending |
 | **WS3 — Backend core & security** | Schema/migrations, auth, catalog/cart/order/payment APIs, team roles, validation, tests | Member C | 🟡 flows + roles live; rate limiting, refunds, tests, audit log pending |
 | **WS4 — Build Advisor (scoped AI)** | intent extraction prompt + provider, deterministic builder + RigCheck, swaps, eval suite, `docs/PROMPTS.md` | Member D (+ C on engine) | 🟡 AI + builder live, real eval run; prompt v2, rate limits, Manual PC Builder pending |
 | **WS5 — Realtime, ops console, QA & DevOps** | chat gateway + UI, internal team/admin console, CI, deploy, E2E, docs | Member E (with 4 members folded into B/D) | 🟡 team console live; chat ⛔; QA/E2E/docs pending |
@@ -423,6 +423,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Storefront redesign v2 | ✅ Shipped 22–23 Dec 2026: solder-mask & silkscreen design system, chrome header/mega menu, 3D mainboard hero, catalog v2, PDP v2, deep footer, admin console (banners/offers/approvals), theme toggle |
 | Build Advisor + Manual PC Builder | 🟡 AI + guided builder live; **🧭 Manual PC Builder** (StarTech-style per-component picker + live RigCheck) approved 23 Dec as the next flagship feature — ROADMAP §2 |
 | Roles & team management | ✅ 23 Dec 2026: internal roles `customer/staff/manager/admin`; DB-checked auth; admin can create staff/managers/admins from Team & roles; staff fulfilment queue |
+| Delivery & payments | ✅ 23 Dec 2026: zone delivery — Inside Dhaka ৳80, Outside Dhaka ৳130 (free-delivery threshold retired); **Cash on Delivery** or online card via Stripe; COD orders auto-mark paid on delivery; Pay now retry on pending orders; open PaymentIntent cancelled on cancel; PDF invoices |
 | Portfolio target | 🟡 Personal portfolio piece; evidence pack still to assemble (ROADMAP §6) |
 | Course scope vs post-course ML | ✅ Production-grade SWE is course focus; no heavy ML in course scope. Heavy ML remains planned post-course only (Section 15) |
 | Blueprint review / "seed-edit hold" | 🔁 Superseded — Phases 0–3, redesign v2, admin console, team roles and Build Advisor are built & deployed; live backlog is ROADMAP.md |
@@ -452,9 +453,9 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 |---|---:|---|
 | Identity & accounts | 80% | Auth + DB-checked roles + addresses/profile APIs; no password reset/change, account UI, rate limits |
 | Catalog | 88% | 1,655 SKUs, rich PDP, filters, search suggestions; ILIKE search, light specs partial, no spec-template form |
-| Cart | 95% | Complete server cart, flat delivery, live badge, add-build |
-| Checkout & payments | 85% | Stripe + mock, signed webhook, atomic stock, instant reconcile + polling; legacy UI, no resume-pay/invoice/refunds |
-| Orders & fulfilment | 78% | History/detail/cancel, staff fulfilment queue with transitions + restock; legacy UI, no events timeline/invoice |
+| Cart | 96% | Complete server cart, zone delivery (৳80/৳130), live badge, add-build |
+| Checkout & payments | 92% | Checkout v2 (COD + card, zones), Stripe + mock, signed webhook, atomic stock, instant reconcile, Pay now retry, real refund/cancel; 3DS UI/idempotency/returns pending |
+| Orders & fulfilment | 88% | Orders list + detail v2, step timeline, COD collect info, PDF invoice, buy again, cancel confirm; staff fulfilment with transitions + restock + COD auto-paid; dated events/pagination pending |
 | Team roles & operations | 68% | Roles, DB-checked auth, Team & roles UI/API, fulfilment queue; no audit log, permissions map, legacy seller schema cleanup |
 | Admin console | 70% | Dashboard/banners/offers/products/orders/users; no categories, reviews, support inbox, AI runs |
 | Build Advisor (AI) | 75% | Scoped extraction (`gpt-6-luna`), guided form, deterministic builder, RigCheck, swaps, share, real eval; prompt v2/guardrails/My Builds UI pending |
@@ -465,4 +466,4 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Deployment | 90% | Web + API live on Vercel, Supabase migrations synced; region tuning, observability pending |
 | Docs & deliverables | 45% | README, PROMPTS, blueprint with status, real eval; ARCHITECTURE/DEMO_SCRIPT/DATA_SOURCES/slides/video/portfolio pack missing |
 
-**Next steps in priority order:** (1) deploy/verify single-vendor release; (2) Manual PC Builder + Build Advisor v2 (ROADMAP §2); (3) checkout/order/invoice redesign; (4) RBAC audit + admin depth; (5) QA/SEO/docs/submission pack.
+**Next steps in priority order:** (1) deploy/verify zone delivery + COD + orders/invoice release; (2) Manual PC Builder + Build Advisor v2 (ROADMAP §2); (3) remaining commerce polish (returns/RMA, staff partial refunds, 3DS states); (4) RBAC audit + admin depth; (5) QA/SEO/docs/submission pack.
