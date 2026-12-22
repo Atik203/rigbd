@@ -14,6 +14,12 @@ import type { Express, NextFunction, Request, Response } from "express";
 import { z } from "zod";
 
 import { AUTH_COOKIE, type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
+import {
+  computeCatalogFacets,
+  matchesSpecFilters,
+  parseSpecFilters,
+  type FacetRow,
+} from "./catalog-facets";
 import { getDb } from "./db";
 import {
   cancelStripePaymentIntent,
@@ -400,13 +406,47 @@ export function registerRoutes(app: Express): void {
       const pat = `%${q.replace(/[%_]/g, "\\$&")}%`;
       where = sql`${where} and (p.name ilike ${pat} or p.brand ilike ${pat} or p.description ilike ${pat})`;
     }
+    // Resolve the category slug for config-driven `spec.<key>` filters (only when needed).
+    let categorySlug: string | null = null;
+    if (category && Object.keys(req.query).some((key) => key.startsWith("spec."))) {
+      const [categoryRow] = (await sql`
+        select slug from categories where slug = ${category} or id::text = ${category} limit 1`) as unknown as Array<{ slug: string }>;
+      categorySlug = categoryRow?.slug ?? null;
+    }
     if (category) where = sql`${where} and (c.slug = ${category} or p.category_id::text = ${category})`;
-    if (brand) where = sql`${where} and p.brand ilike ${brand}`;
+    if (brand) {
+      const brandList = [
+        ...new Set(
+          brand
+            .split(",")
+            .map((b) => b.trim().toLowerCase())
+            .filter((b) => b !== ""),
+        ),
+      ];
+      if (brandList.length) where = sql`${where} and lower(p.brand) in ${sql(brandList)}`;
+    }
     if (minPrice !== null && Number.isFinite(minPrice)) where = sql`${where} and p.price >= ${minPrice}`;
     if (maxPrice !== null && Number.isFinite(maxPrice)) where = sql`${where} and p.price <= ${maxPrice}`;
     if (minRating !== null && Number.isFinite(minRating)) where = sql`${where} and p.rating_avg >= ${minRating}`;
     if (inStock) where = sql`${where} and p.stock > 0`;
     if (onSale) where = sql`${where} and ${activeDealWhere}`;
+
+    // `spec.<key>` filters are config-driven per category and ignored without one.
+    const specFilters = parseSpecFilters(categorySlug, req.query);
+    if (categorySlug && Object.keys(specFilters).length > 0) {
+      const specRows = (await sql`
+        select p.id, p.specs from products p join categories c on c.id = p.category_id
+        where p.is_active = true and p.approval_status = 'approved' and c.slug = ${categorySlug}`) as unknown as Array<{
+          id: string;
+          specs: Record<string, unknown> | null;
+        }>;
+      const specIds = specRows
+        .filter((row) => matchesSpecFilters(row.specs ?? {}, categorySlug, specFilters))
+        .map((row) => row.id);
+      where = specIds.length
+        ? sql`${where} and p.id in ${sql(specIds)}`
+        : sql`${where} and false`;
+    }
 
     let order = sql`order by p.rating_count desc, p.rating_avg desc, p.created_at desc`;
     if (sortKey === "price-asc") order = sql`order by p.price asc`;
@@ -428,6 +468,93 @@ export function registerRoutes(app: Express): void {
       select count(*)::int as total from products p
       join categories c on c.id = p.category_id ${where}`;
     ok(res, { items, total, page: pg.page, pageSize: pg.pageSize });
+  }));
+
+  // Public catalog facet counts (disjunctive). Scope is active+approved + category + q;
+  // every other filter is applied in memory so each group ignores its own selection.
+  app.get("/api/v1/catalog/facets", wrap(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const categoryParam = typeof req.query.category === "string" ? req.query.category.trim() : "";
+
+    let cat: { id: string; slug: string; name: string } | null = null;
+    if (categoryParam) {
+      const [found] = (await sql`
+        select id, slug, name from categories where slug = ${categoryParam} or id::text = ${categoryParam} limit 1`) as unknown as Array<{
+          id: string;
+          slug: string;
+          name: string;
+        }>;
+      if (!found) {
+        // Unknown category: graceful empty facet payload.
+        return ok(res, computeCatalogFacets({
+          rows: [],
+          category: null,
+          filters: { brands: [], minPrice: null, maxPrice: null, minRating: null, inStock: false, onOffer: false, spec: {} },
+        }));
+      }
+      cat = found;
+    }
+    const categorySlug = cat ? cat.slug : null;
+
+    const brand = typeof req.query.brand === "string" ? req.query.brand : "";
+    const brands = brand
+      .split(",")
+      .map((b) => b.trim())
+      .filter((b) => b !== "");
+
+    const readNumber = (value: unknown): number | null => {
+      if (typeof value !== "string" || value.trim() === "") return null;
+      const n = Number(value);
+      return Number.isFinite(n) ? n : null;
+    };
+    const minPrice = readNumber(req.query.minPrice);
+    const maxPrice = readNumber(req.query.maxPrice);
+    const minRating = readNumber(req.query.minRating);
+    const inStock = req.query.inStock === "1" || req.query.inStock === "true";
+    const onOffer =
+      req.query.deal === "1" ||
+      req.query.deal === "true" ||
+      req.query.onSale === "1" ||
+      req.query.onSale === "true";
+    const spec = parseSpecFilters(categorySlug, req.query);
+
+    let where = sql`where p.is_active = true and p.approval_status = 'approved'`;
+    if (cat) where = sql`${where} and c.slug = ${cat.slug}`;
+    if (q) {
+      const pat = `%${q.replace(/[%_]/g, "\\$&")}%`;
+      where = sql`${where} and (p.name ilike ${pat} or p.brand ilike ${pat} or p.description ilike ${pat})`;
+    }
+
+    const rawRows = (await sql`
+      select p.id, p.brand, p.price::float8 as price, p.compare_at_price::float8 as compare_at_price,
+             p.deal_ends_at, p.stock, p.rating_avg::float8 as rating_avg, p.specs
+      from products p join categories c on c.id = p.category_id
+      ${where}`) as unknown as Array<{
+        id: string;
+        brand: string | null;
+        price: number;
+        compare_at_price: number | null;
+        deal_ends_at: string | Date | null;
+        stock: number;
+        rating_avg: number;
+        specs: Record<string, unknown> | null;
+      }>;
+    const rows: FacetRow[] = rawRows.map((row) => ({
+      id: row.id,
+      brand: row.brand,
+      price: Number(row.price),
+      compareAtPrice: row.compare_at_price === null ? null : Number(row.compare_at_price),
+      dealEndsAt: row.deal_ends_at ?? null,
+      stock: Number(row.stock),
+      ratingAvg: Number(row.rating_avg ?? 0),
+      specs: row.specs ?? {},
+    }));
+
+    ok(res, computeCatalogFacets({
+      rows,
+      category: cat ? { slug: cat.slug, name: cat.name } : null,
+      filters: { brands, minPrice, maxPrice, minRating, inStock, onOffer, spec },
+    }));
   }));
 
   app.get("/api/v1/brands", wrap(async (_req, res) => {
