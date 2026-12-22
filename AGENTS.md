@@ -235,9 +235,21 @@ scripts/research/    Python research collectors/curators (not app runtime)
 - Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`,
   `test:`). Small PRs; update `docs/PROMPTS.md` in any PR that used AI help.
 - UI: custom primitives in `components/ui/*` (button, badge, price, rating-stars,
-  section-header, scroll-rail) — no runtime UI kit; lucide icons only (no emoji
+  section-header, scroll-rail, toaster) — no runtime UI kit; lucide icons only (no emoji
   in UI); mobile-first responsive. Run `check_ui.mjs` (0 issues / 0px overflow /
   visible focus) before calling a page done.
+- Toasts: **Sonner** is mounted once in `app/layout.tsx` via
+  `components/ui/toaster.tsx` (unstyled + token classNames: success `--success`,
+  error `--destructive`, warning `--warning`, info primary; theme follows `.dark`).
+  Use `toast.success/error/warning(...)` from `sonner`; for in-app actions use
+  `useRouter().push` inside `action.onClick` (never `window.location.href`).
+- Catalog filters: `GET /api/v1/catalog/facets` + spec filters (`spec.<key>=v1,v2`,
+  comma `brand`) come from `apps/api/src/catalog-facets.ts` (allow-listed facet
+  defs, disjunctive counts). The catalog page renders server-side and passes
+  clean query params to client `CatalogFilterPanel` / `CatalogMobileFilters` /
+  `CatalogSortSelect` (`components/catalog/catalog-filters.tsx`); build every
+  catalog URL with `catalogHref` from `lib/catalog-filters.ts` (page resets by
+  default, `clearSpecs` when changing department).
 - Auth: `GET /api/v1/auth/session` → `{user|null}` always 200 (use for UI state);
   `/auth/me` is the 401-returning strict check. Client helper `getSession()` in
   `lib/api.ts`. Don't gate action buttons on the initial session probe — let the

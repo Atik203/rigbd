@@ -67,6 +67,7 @@
 - **Two ways to build a PC, one compatibility engine.** Pick parts manually in the **PC Builder** (`/pc-builder`) with a server-annotated part chooser, live C1–C12 RigCheck and wall-to-wall wattage/PSU feedback — or describe the PC in plain language and let the **AI Build Advisor** extract your intent (prompt v2, strict JSON-schema outputs, per-user rate limits). Both paths share the same build sheet, RigCheck rules, share pages and add-to-cart.
 - **AI where it helps, deterministic where it matters.** OpenAI extracts only budget, use case, brand preferences and constraints from free text; the builder, compatibility rules, prices and stock all come from code. The 30-scenario eval covers English, Bangla, Banglish, vague prompts, impossible budgets, multi-use requests and prompt injection.
 - **1,655 active SKUs across 20 departments** — components, laptops, monitors, gaming gear, audio and wearables, with real spec sheets that drive compatibility checks, chooser facets, filters and product-page visualisations.
+- **Category-aware faceted catalog.** Every department gets its own filter set with live counts: RAM filters by memory type, capacity, speed and modules (and lists only RAM brands); processors by socket, cores and TDP; monitors by screen size, resolution and refresh rate; plus multi-select brands, price buckets/custom range, rating and availability. Counts are disjunctive, options adapt to the current filters, and the same panel works as a sticky desktop sidebar or a slide-over mobile drawer.
 - **RigCheck — 12-rule compatibility engine.** CPU socket, memory type, case form factor, GPU clearance, cooler socket + clearance, PSU wattage + form factor, storage interface, required parts, stock and budget — every rule is a structured `pass / fail / pending / info` check with a fix message.
 - **Bangladesh-ready commerce.** Inside Dhaka ৳80 / Outside Dhaka ৳130 delivery, **Cash on Delivery** or card via **Stripe**, checkout v2, order tracking v2, downloadable **PDF invoices**, a staff fulfilment queue and a **Pay now** retry flow for pending online orders.
 - **Single-vendor role model.** `customer`, `staff`, `manager` and `admin` — sessions are re-checked against the database on every request, and admins manage the team from `/admin/users`.
@@ -91,7 +92,8 @@
 **Storefront & catalog**
 - Category mega-menu header, scoped search with keyboard-navigable suggestions, account menu, live cart badge, admin-managed top strip, mobile drawer and search overlay.
 - Home page with admin-managed hero carousel, 20-department grid, offers rail, Build Advisor band, product tabs, spotlights, promo cards, brand grid and FAQ.
-- Catalog with department mastheads, sticky filter sidebar (search, department, brand, price, rating, stock), sorting, active-filter chips, pagination, offer filter and discount sort.
+- **Catalog v3** — department mastheads, sibling rail and quick-filter toggles, sort, active-filter chips and pagination. The sticky sidebar (slide-over drawer on mobile) shows a department switcher, in-results search, searchable multi-select **Brand** list scoped to the department, **category-specific spec facets** with live option counts (socket, cores, TDP, memory type, capacity, speed, VRAM, length, wattage, efficiency, supported sockets, screen size, resolution, refresh rate…), price buckets + custom range, rating and availability/offer toggles. Spec filters use clean `spec.<key>=value` URL params and combine with every existing catalog link.
+- Public build pages and product pages link straight into the builder; toasts (Sonner) confirm adds, saves, shares and errors in a theme-matched style.
 
 **Product pages**
 - Zoomable gallery, offer pricing with countdown, key-spec tiles, quantity stepper and add-to-cart.
@@ -171,7 +173,8 @@ flowchart LR
 | Layer | Choice |
 |---|---|
 | Web | Next.js 16 (App Router), React 19, TypeScript strict, Tailwind CSS 4 |
-| UI system | In-house "solder-mask & silkscreen" tokens, primitives in `apps/web/components/ui`, light/dark themes |
+| UI system | In-house "solder-mask & silkscreen" tokens, primitives in `apps/web/components/ui`, light/dark themes, Sonner toasts themed with the same tokens |
+| Auth | Email + password (bcrypt + httpOnly JWT cookie) and **Google OAuth 2.0** (Authorization Code flow, state JWT + nonce cookie) |
 | 3D / interactive | three.js + @react-three/fiber — lazy-mounted on capable desktops, SVG poster fallbacks |
 | API | Express 4, TypeScript, Zod 4, postgres.js — Vercel serverless function |
 | Database | Supabase Postgres with versioned SQL migrations in `supabase/migrations/` |
@@ -280,7 +283,7 @@ All endpoints are under `https://rigbd-api.vercel.app/api/v1` (or `/api/v1` thro
 | Health | `GET /health` | Public |
 | Auth & profile | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `GET /auth/me`, `PATCH /users/me`, `GET /auth/google/start` → Google, `GET /auth/google/callback` | Public / Google redirect / signed-in |
 | Addresses | `GET/POST /users/me/addresses`, `PATCH/DELETE /users/me/addresses/:id` | Signed-in |
-| Catalog | `GET /categories`, `GET /products` (search, filters, sort, pagination), `GET /products/:slug`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home`, `POST /products/:id/reviews` | Public / signed-in for reviews |
+| Catalog | `GET /categories`, `GET /products` (search, category, comma-separated `brand`, `spec.<key>` facets, price/rating/stock/offer filters, sort, pagination), `GET /catalog/facets` (category-aware brands + spec/price/rating/availability facets with disjunctive counts), `GET /products/:slug`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home`, `POST /products/:id/reviews` | Public (signed-in for reviews) |
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:id`, `DELETE /cart` | Signed-in |
 | Checkout & payments | `POST /checkout` (Cash on Delivery or online + delivery zone), `POST /payments/webhook/stripe` (signed), `POST /orders/:id/pay` (resume or recreate PaymentIntent), `POST /orders/:id/sync-payment`, `POST /orders/:id/cancel` (cancels open intent / refunds paid order) | Signed-in / Stripe |
 | Orders | `GET /orders`, `GET /orders/:id`, `GET /orders/:id/invoice` (PDF) | Owner or team |
@@ -359,7 +362,7 @@ The eval includes vague requests, an impossible ৳5,000 gaming budget, "1.5 lak
 ```bash
 pnpm typecheck                         # shared + api + web (TypeScript strict)
 pnpm lint                              # ESLint for apps/web
-pnpm test                              # Vitest: RigCheck (27) + mock eval gate (1)
+pnpm test                              # Vitest: 46 tests (catalog facets, RigCheck/builder, OAuth, mock eval gate)
 pnpm build                             # shared → api → web production builds
 pnpm --filter @rigbd/api eval:ai       # 30-scenario live intent-extraction eval
 pnpm --filter @rigbd/api seed:merch    # idempotent banners / offers / category copy seed
@@ -367,8 +370,8 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 ```
 
 - **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request.
-- **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder and an offline mock-eval gate — 28 tests (`apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`).
-- **API & E2E verification** — a 39-check endpoint suite covers manual check/save/duplicate/share/cart/extract rate limits; Playwright runs cover the full builder journey (guest → chooser → login-preserved draft → save/share/cart → My builds → remix → public page → visitor remix) at 1280 px and 375 px.
+- **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder, an offline mock-eval gate, Google OAuth state/redirect helpers and catalog facet parsing/matching/disjunctive counts — 46 tests across `apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`, `apps/api/src/google-oauth.test.ts` and `apps/api/src/catalog-facets.test.ts`.
+- **API & E2E verification** — endpoint suites cover COD/zone/online payments, the builder (39 checks) and catalog facets/filters (37 Playwright checks across desktop + 375 px mobile); Playwright runs cover the full builder journey, auth pages/toasts and the catalog filter flows at 1280 px and 375 px.
 - **AI eval** runs against the real model and regenerates `docs/ai-evaluation.md`.
 - **Release verification** includes API smoke suites for COD/zone/online-payment flows and Playwright checks across storefront, checkout, order pages, invoice downloads, admin and role guards; smoke checks are run against the production deployment after every release.
 
@@ -389,7 +392,7 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 
 ## Roadmap
 
-**Overall blueprint completion: ~80%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
+**Overall blueprint completion: ~82%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
 
 | Horizon | Focus |
 |---|---|

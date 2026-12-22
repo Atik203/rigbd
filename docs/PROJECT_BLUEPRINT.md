@@ -13,7 +13,7 @@
 | 🔁 | **Superseded / retired** — original plan intentionally changed (note explains) |
 | 🧭 | **Planned** — scoped in [ROADMAP.md](../ROADMAP.md), not started |
 
-> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~80% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices, **Manual PC Builder + AI Build Advisor v2**). Full gap list, priorities and the remaining roadmap: **[ROADMAP.md](../ROADMAP.md)**.
+> **Live:** https://rigbd-web.vercel.app/ · **Scorecard today:** ~82% of this blueprint + redesign extras (single-vendor store with zone delivery ৳80 inside Dhaka / ৳130 outside, Cash on Delivery + Stripe, v2 checkout/orders/order-detail, PDF invoices, **Manual PC Builder + AI Build Advisor v2**, **catalog v3 category-aware facets**, **Google OAuth**, Sonner toasts). Full gap list, priorities and the remaining roadmap: **[ROADMAP.md](../ROADMAP.md)**.
 >
 > **Scope correction (23 Dec 2026):** RigBd is a **single-vendor** e-commerce store, not a multi-vendor marketplace. There are no external sellers/shops. Every "seller" item below is marked 🔁 retired and converted to internal RigBd team roles (`customer`, `staff`, `manager`, `admin`).
 
@@ -332,7 +332,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Group | Endpoints (summary) | Status |
 |---|---|---|
 | Auth / users | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `GET /auth/me`, `PATCH /users/me`, `GET/POST/PATCH/DELETE /users/me/addresses` ✅ · `PATCH /users/me/password` ⛔ | 🟡 |
-| Catalog | `GET /categories`, `GET /products` (q, category, brand, minPrice, maxPrice, minRating, inStock, deal, sort, page), `GET /products/:slug`, `POST /products/:id/reviews`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home` ✅ · `GET /products/:id/compatible` ⛔ · standalone reviews list ⛔ | 🟡 |
+| Catalog | `GET /categories`, `GET /products` (q, category, comma `brand`, `spec.<key>`, minPrice/maxPrice, minRating, inStock, deal, sort, page), `GET /catalog/facets` (category-aware facets + disjunctive counts) ✅, `GET /products/:slug`, `POST /products/:id/reviews`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home` ✅ · `GET /products/:id/compatible` ⛔ · standalone reviews list ⛔ | ✅ |
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:id`, `DELETE /cart/items/:id`, `DELETE /cart` ✅ · `POST /cart/add-build` 🔁 now `POST /builds/:id/add-to-cart` | ✅ |
 | Orders & payment | `POST /checkout` (cash on delivery or online, zone fee ৳80/৳130), `POST /payments/webhook/stripe` (signed + amount/ref/currency verified), `POST /payments/mock/confirm` (blocked for COD), `GET /orders`, `GET /orders/:id`, `POST /orders/:id/sync-payment`, `POST /orders/:id/pay` (resume/reuse PaymentIntent), `GET /orders/:id/invoice` (PDF), `POST /orders/:id/cancel` (real Stripe refund + open-intent cancel) ✅ · returns/refund API ⛔ | ✅ core / 🟡 returns |
 | Build Advisor + Manual builder | `POST /builds/extract` (AI, rate-limited 10/10 min + 60/day), `POST /builds`, `POST /builds/check`, `POST /builds/parts`, `POST /builds/manual`, `GET /me/builds`, `GET /builds/:slug`, `PATCH /builds/:id`, `DELETE /builds/:id`, `POST /builds/:id/duplicate`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` ✅ · prompt v2 + strict `json_schema` + token telemetry ✅ | ✅ |
@@ -447,12 +447,12 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 
 ## 16. Implementation Status Snapshot — 23 Dec 2026
 
-**Weighted completion:** ~80% of blueprint scope (including redesign/admin extras). Verified live: storefront v2, catalog, PDP + Spec Bench, cart, checkout/Stripe/mock, orders, admin console, team roles, single-vendor migration, **Manual PC Builder + AI Build Advisor v2** (API 39/39, Playwright 46/46, real eval 30/30 strict schema).
+**Weighted completion:** ~82% of blueprint scope (including redesign/admin extras). Verified live: storefront v2 + catalog v3, PDP + Spec Bench, cart, checkout/Stripe/mock, orders, admin console, team roles, single-vendor migration, Google OAuth, Manual PC Builder + AI Build Advisor v2, catalog facets, Sonner toasts; 46 unit tests.
 
 | Area | % | Basis |
 |---|---:|---|
 | Identity & accounts | 80% | Auth + DB-checked roles + addresses/profile APIs; no password reset/change, account UI, rate limits |
-| Catalog | 88% | 1,655 SKUs, rich PDP, filters, search suggestions; ILIKE search, light specs partial, no spec-template form |
+| Catalog | 94% | 1,655 SKUs, rich PDP, catalog v3 category-aware facet sidebar + mobile drawer, disjunctive counts, department-scoped brands, multi-brand/spec filters, search suggestions; ILIKE search, light specs on non-spec categories, no spec-template form |
 | Cart | 96% | Complete server cart, zone delivery (৳80/৳130), live badge, add-build |
 | Checkout & payments | 92% | Checkout v2 (COD + card, zones), Stripe + mock, signed webhook, atomic stock, instant reconcile, Pay now retry, real refund/cancel; 3DS UI/idempotency/returns pending |
 | Orders & fulfilment | 88% | Orders list + detail v2, step timeline, COD collect info, PDF invoice, buy again, cancel confirm; staff fulfilment with transitions + restock + COD auto-paid; dated events/pagination pending |
@@ -463,8 +463,8 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Google OAuth | 95% | Authorization Code flow on login/register via web origin; state JWT + nonce cookie, code exchange, userinfo, verified-email linking, customer creation, `?error=google_*` messages, unit tests, Vercel env; awaiting Google Cloud Console redirect URI registration |
 | Chat / realtime | 5% | Tables only |
 | Storefront redesign / UI | 92% | v2 system + 3D on home/catalog/PDP/cart/checkout/orders/build pages; login/register still legacy (Google OAuth polish next) |
-| Testing & CI | 55% | Typecheck/lint/build/28 unit tests + mock eval gate (CI); local API suite 39 checks + Playwright 46 checks; committed integration/E2E in CI still pending |
+| Testing & CI | 60% | Typecheck/lint/build/46 unit tests + mock eval gate (CI); local API suites + Playwright (builder 46, catalog 37, toasts); committed integration/E2E in CI still pending |
 | Deployment | 90% | Web + API live on Vercel, Supabase migrations synced; region tuning, observability pending |
 | Docs & deliverables | 45% | README, PROMPTS, blueprint with status, real eval; ARCHITECTURE/DEMO_SCRIPT/DATA_SOURCES/slides/video/portfolio pack missing |
 
-**Next steps in priority order:** (1) catalog v3 — category-aware facet sidebar (RAM/Socket/Capacity etc.) + faceted counts; (2) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (3) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (4) QA/SEO/docs/submission pack (`robots.ts`/`sitemap.ts`, committed integration/E2E, demo video).
+**Next steps in priority order:** (1) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (2) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (3) QA/SEO/docs/submission pack (`robots.ts`/`sitemap.ts`, committed integration/E2E, demo video); (4) Google Cloud Console redirect URIs for OAuth (owner action).

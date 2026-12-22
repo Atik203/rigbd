@@ -16,7 +16,7 @@ RigBd is live at **https://rigbd-web.vercel.app/** with the storefront redesign 
 
 | Area | Status | Done now | Main gap |
 |---|---|---|---|
-| Storefront v2 (home, catalog, PDP, header, footer) | 🟡 ~90% | v2 design system, mega menu, search suggestions, interactive PDP, Spec Bench 3D, **PC Builder** in header/mega menu/PDP | Search is `ILIKE`; no `robots.txt`/`sitemap.xml`; 403 hotlink images |
+| Catalog v2 (home, catalog, PDP, header, footer) | ✅ ~94% | v2 design system, mega menu, search suggestions, interactive PDP, Spec Bench 3D, **catalog v3 category-aware facets** (spec filters, department-scoped multi-brand search, disjunctive counts, price/rating/availability, mobile drawer, chips), **PC Builder** in header/mega menu/PDP, Sonner toasts | Search is `ILIKE`; no `robots.txt`/`sitemap.xml`; 403 hotlink images |
 | Cart | ✅ ~96% | Server cart, qty/stock caps, live badge, Inside/Outside Dhaka zone toggle (৳80 / ৳130), Cash on Delivery info, single-vendor copy, **Add all to cart** from AI + manual builds (re-validated stock) | Remove has no undo; out-of-stock line edge cases |
 | Checkout & payment | ✅ ~92% | Stripe PaymentIntent + signed webhook, mock provider, atomic stock, instant reconcile, **checkout v2** (accessible form, saved/new address, zone fee, COD or card), **Pay now retry** for unpaid orders, real Stripe refund + PaymentIntent cancel on customer cancel | 3DS explicit state, checkout idempotency, returns/RMA, partial refunds on staff cancel |
 | Orders & fulfilment | ✅ ~88% | **v2 orders list & detail** (step timeline, tracking, COD collect-on-delivery, success/placed states, cancel confirm, buy again), **PDF invoice download**, staff fulfilment queue with valid transitions + cancel/restock + COD auto-paid on delivery | Dated status events, pagination/filters, packing slip print, partial refunds |
@@ -27,11 +27,11 @@ RigBd is live at **https://rigbd-web.vercel.app/** with the storefront redesign 
 | Manual PC Builder (StarTech-style) | ✅ ~90% | **Live at `/pc-builder`**: public draft, 8 slots, server-annotated chooser with spec facets/search/sort/pagination, compatible-only default + blocked reasons, live C1–C12 RigCheck panel, wattage/PSU target, budget gauge, save/share/copy link/remix, My builds, add-all-to-cart, PDP pin + advisor handoff, 375/1280 verified | Optional peripherals slots (`Monitor`, keyboard…) not included yet; drag-and-drop reorder N/A |
 | AI evaluation & guardrails | ✅ ~85% | 30 scenarios, real `gpt-6-luna` run: budget 100% (28/28), use 100% (29/29), brand P/R/F1 100%, clarify 100%, BN 100%, schema 100%, latency p50 1,548 ms / p95 3,110 ms, tokens 2,055 avg; mock eval gate in CI; rate limits + timeout | Cost-per-scenario table and v1→v2 comparison kept light; no human-labelled brand dataset |
 | Messaging / realtime | ⛔ ~5% | Tables exist (`conversations`, `messages`, `message_reads`) | No API, no UI, no realtime transport (API runs on Vercel serverless) |
-| Testing & CI | 🟡 ~55% | Typecheck, lint, build, **28 unit tests** (27 RigCheck/builder + mock eval gate); API endpoint suite (39 checks) + Playwright E2E (46 checks) run locally; CI runs lint + tests | No API integration tests in CI, no committed Playwright suite, no E2E job |
+| Testing & CI | 🟡 ~55% | Typecheck, lint, build, **46 unit tests** (27 RigCheck/builder + 14 catalog facets + 4 OAuth + mock eval gate); API endpoint suite + Playwright E2E (builder 46, catalog 37, toasts) run locally; CI runs lint + tests | No API integration tests in CI, no committed Playwright suite, no E2E job |
 | Docs & deliverables | 🟡 ~50% | README (banner, badges, screenshots, API/roles/architecture), blueprint, PROMPTS, real eval v2, this roadmap | ARCHITECTURE.md, DEMO_SCRIPT.md, DATA_SOURCES.md, slides, video, portfolio pack |
 | Images & licensing | 🟡 ~20% | Branded fallback on 403/404 | 1,610 products hotlink external images, 0 in Supabase Storage, 45 missing |
 
-**Overall:** roughly **80%** of the original blueprint + redesign extras is done and live; the biggest missing verticals are now **ops/admin depth**, **checkout/order polish (returns, events)**, **messaging**, **committed QA coverage** and **submission deliverables**.
+**Overall:** roughly **82%** of the original blueprint + redesign extras is done and live; the biggest missing verticals are now **ops/admin depth**, **checkout/order polish (returns, events)**, **messaging**, **committed QA coverage** and **submission deliverables**.
 
 ### Verified on 23 Dec 2026
 
