@@ -315,7 +315,7 @@ export function SearchBox({ categories, variant = "desktop", autoFocus = false, 
           }}
           onKeyDown={onKeyDown}
           placeholder="Search products, brands and departments…"
-          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-[#5f7468] [&::-webkit-search-cancel-button]:hidden"
+          className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-[#5f7468] focus-visible:shadow-[inset_0_-2px_0_0_var(--primary)] [&::-webkit-search-cancel-button]:hidden"
         />
         {q ? (
           <button

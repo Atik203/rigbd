@@ -68,7 +68,7 @@ export function AddToCart({ productId, stock }: { productId: string; stock: numb
             max={max}
             value={qty}
             onChange={(e) => setQty(Math.max(1, Math.min(max, Number(e.target.value) || 1)))}
-            className="h-full w-12 border-x border-border bg-transparent text-center font-mono text-base font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="h-full w-12 border-x border-border bg-transparent text-center font-mono text-base font-semibold outline-none focus-visible:shadow-[inset_0_-2px_0_0_var(--primary)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
           />
           <button
             type="button"

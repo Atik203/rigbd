@@ -68,7 +68,7 @@ export function SiteFooter() {
               prefetch={false}
               className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-chrome-accent px-3 text-xs font-bold text-[#1b1202] hover:brightness-105"
             >
-              Open Build Advisor
+              Plan my build
               <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
           </div>

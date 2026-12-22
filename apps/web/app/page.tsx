@@ -235,7 +235,7 @@ export default async function HomePage() {
               prefetch={false}
               className="mt-7 inline-flex h-12 items-center gap-2 rounded-[var(--radius-control)] bg-chrome-accent px-5 text-[0.95rem] font-bold text-[#1b1202] transition-[filter] hover:brightness-105"
             >
-              Open Build Advisor
+              Build my PC
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
@@ -398,7 +398,7 @@ export default async function HomePage() {
               prefetch={false}
               className="relative inline-flex h-11 w-fit items-center gap-2 rounded-[var(--radius-control)] bg-chrome-accent px-4 text-sm font-bold text-[#1b1202] hover:brightness-105"
             >
-              Open Build Advisor
+              Start a build
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </aside>
