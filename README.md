@@ -125,7 +125,7 @@
 **Admin & team console**
 - Role-filtered console at `/admin`: dashboard stats, offers, banners, product moderation and orders.
 - **Team & roles** (`/admin/users`, admin only): create staff/manager/admin accounts, change roles, reset passwords, deactivate accounts, with guards against self-demotion and removing the last admin.
-- Accounts: register/login with bcrypt + httpOnly JWT cookie, profile and address management.
+- Accounts: register/login with bcrypt + httpOnly JWT cookie, **Continue with Google** (OAuth 2.0 Authorization Code flow on both login and register), profile and address management. Google-created accounts have no local password and are created as `customer`; existing accounts with the same verified Google email are linked automatically.
 
 **Design system**
 - "Solder-mask & silkscreen" v2 theme: cool silkscreen canvas, deep board-green bands, copper actions, Rajdhani numerals, PCB motifs, persistent light/dark toggle, reduced-motion support.
@@ -238,12 +238,25 @@ See [`.env.example`](.env.example) for the complete, commented template.
 | Database | `DATABASE_URL`, `DB_PASSWORD`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Hosted Supabase project; the API connects over Postgres |
 | Web ↔ API | `API_INTERNAL_URL`, `WEB_ORIGIN`, `PORT` | The web app rewrites `/api/*` to the API origin |
 | Auth | `JWT_SECRET`, `JWT_REFRESH_SECRET` | Long random strings; JWT is stored in an httpOnly cookie |
+| Google OAuth | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional — enables **Continue with Google** on login/register; redirect URI is `{WEB_ORIGIN}/api/v1/auth/google/callback` |
 | AI | `OPENAI_API_KEY`, `OPENAI_MODEL`, `LLM_PROVIDER` | `gpt-6-luna` + `openai` in production; `mock` offline |
 | Payments | `PAYMENT_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | `stripe` in production (fail-closed); `mock` offline only |
 | Images | `IMAGE_MODE`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `reference` hotlinks for development; move to licensed storage before public launch |
 | Demo seeds | `DEMO_ADMIN_*`, `DEMO_MANAGER_*`, `DEMO_STAFF_*`, `DEMO_CUSTOMER_*` | Used by seed scripts; override in `.env.local` |
 
 Never commit `.env.local` or real keys — see [SECURITY.md](SECURITY.md).
+
+### Google sign-in setup
+
+Google OAuth uses the server-side **Authorization Code** flow through the web origin (`{WEB_ORIGIN}/api/v1/auth/google/start` → Google → `{WEB_ORIGIN}/api/v1/auth/google/callback`), so the same httpOnly session cookie is used as password login. Scopes are limited to `openid email profile`.
+
+1. In **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client ID (Web application)**, add:
+   - **Authorized JavaScript origins:** `http://localhost:3000`, `https://rigbd-web.vercel.app`
+   - **Authorized redirect URIs:** `http://localhost:3000/api/v1/auth/google/callback`, `https://rigbd-web.vercel.app/api/v1/auth/google/callback`
+2. Copy the Client ID and Client secret into `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (`.env.local` locally, Vercel project `rigbd-api` → Production). Set `WEB_ORIGIN` to the public web origin (`https://rigbd-web.vercel.app` in production, `http://localhost:3000` locally).
+3. If the OAuth consent screen is in **Testing** mode, add the Google accounts you want to test with as test users (or publish the app).
+
+New Google users are created as `customer` with no local password; existing accounts with the same **verified** Google email are linked automatically, while deactivated accounts and conflicting Google links are rejected with a clear error on `/login?error=google_*`. The Google button redirects back with `?error=google_unavailable` when the credentials are not configured.
 
 ## Demo accounts
 
@@ -265,7 +278,7 @@ All endpoints are under `https://rigbd-api.vercel.app/api/v1` (or `/api/v1` thro
 | Area | Endpoints | Access |
 |---|---|---|
 | Health | `GET /health` | Public |
-| Auth & profile | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `GET /auth/me`, `PATCH /users/me` | Public / signed-in |
+| Auth & profile | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`, `GET /auth/me`, `PATCH /users/me`, `GET /auth/google/start` → Google, `GET /auth/google/callback` | Public / Google redirect / signed-in |
 | Addresses | `GET/POST /users/me/addresses`, `PATCH/DELETE /users/me/addresses/:id` | Signed-in |
 | Catalog | `GET /categories`, `GET /products` (search, filters, sort, pagination), `GET /products/:slug`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home`, `POST /products/:id/reviews` | Public / signed-in for reviews |
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:id`, `DELETE /cart` | Signed-in |
@@ -381,7 +394,7 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 | Horizon | Focus |
 |---|---|
 | ✅ Shipped | Single-vendor roles + team console, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2) |
-| 🔜 Next | Google OAuth sign-in/registration, returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); `robots.ts`/`sitemap.ts`, API integration tests, Playwright CI, demo video + submission pack |
+| 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); `robots.ts`/`sitemap.ts`, API integration tests, Playwright CI, demo video + submission pack |
 | 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, image licensing migration |
 
 ## Documentation

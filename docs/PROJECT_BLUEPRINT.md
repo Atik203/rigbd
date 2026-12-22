@@ -460,11 +460,11 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Admin console | 70% | Dashboard/banners/offers/products/orders/users; no categories, reviews, support inbox, AI runs |
 | Build Advisor (AI) | 92% | Scoped extraction (`gpt-6-luna`), prompt v2 + strict JSON schema, rate limits + telemetry, guided form, deterministic builder, RigCheck summary, image-rich swaps with budget impact, manual-builder handoff, My builds; learned ranker post-course |
 | Manual PC Builder | 90% | `/pc-builder` with server-annotated chooser, spec facets, compatible-only, live C1–C12 RigCheck, wattage/PSU, budget gauge, drafts preserved across login, save/share/remix, public build page v2, add-to-cart; optional peripheral slots pending |
-| Google OAuth | 0% | Planned next (sign-in + registration) |
+| Google OAuth | 95% | Authorization Code flow on login/register via web origin; state JWT + nonce cookie, code exchange, userinfo, verified-email linking, customer creation, `?error=google_*` messages, unit tests, Vercel env; awaiting Google Cloud Console redirect URI registration |
 | Chat / realtime | 5% | Tables only |
 | Storefront redesign / UI | 92% | v2 system + 3D on home/catalog/PDP/cart/checkout/orders/build pages; login/register still legacy (Google OAuth polish next) |
 | Testing & CI | 55% | Typecheck/lint/build/28 unit tests + mock eval gate (CI); local API suite 39 checks + Playwright 46 checks; committed integration/E2E in CI still pending |
 | Deployment | 90% | Web + API live on Vercel, Supabase migrations synced; region tuning, observability pending |
 | Docs & deliverables | 45% | README, PROMPTS, blueprint with status, real eval; ARCHITECTURE/DEMO_SCRIPT/DATA_SOURCES/slides/video/portfolio pack missing |
 
-**Next steps in priority order:** (1) Google OAuth sign-in/registration (`/api/v1/auth/google/*`, login/register buttons, Vercel env); (2) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (3) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (4) QA/SEO/docs/submission pack (`robots.ts`/`sitemap.ts`, committed integration/E2E, demo video).
+**Next steps in priority order:** (1) catalog v3 — category-aware facet sidebar (RAM/Socket/Capacity etc.) + faceted counts; (2) remaining commerce polish (returns/RMA, staff partial refunds, dated order events, 3DS states, checkout idempotency); (3) RBAC audit + admin depth (audit log, categories/spec CRUD, review moderation, image uploads, password reset); (4) QA/SEO/docs/submission pack (`robots.ts`/`sitemap.ts`, committed integration/E2E, demo video).
