@@ -12,3 +12,4 @@ supabase/.branches/
 research/raw/*
 !research/raw/seed_catalog_v3.json
 *.tsbuildinfo
+supabase/.temp/
