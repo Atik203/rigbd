@@ -11,38 +11,43 @@ selection, pricing and compatibility are deterministic code.
 Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a
 portfolio piece. See `docs/PROJECT_BLUEPRINT.md` for the full plan and decisions,
 `docs/ai-evaluation.md` for the extraction evaluation, and `docs/PROMPTS.md` for
-the prompts log.
+the core prompts log.
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
-| Web | Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui-style primitives |
-| API | Express 4 · TypeScript · Zod · postgres.js (Vercel serverless; Socket.IO chat in Phase 4) |
-| Database | Supabase Postgres — CLI migrations in `supabase/migrations/` (Supabase Storage for licensed images) |
+| Web | Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · custom primitives in `components/ui` |
+| 3D / interactive | three.js + @react-three/fiber — lazy-mounted on capable desktops, SVG poster fallbacks |
+| API | Express 4 · TypeScript · Zod · postgres.js (Vercel serverless; Socket.IO chat planned) |
+| Database | Supabase Postgres — CLI migrations in `supabase/migrations/` |
 | AI | OpenAI API — intent extraction only (`LLM_PROVIDER=mock` for dev/CI) |
 | Payments | Stripe PaymentIntents + signed webhook (test mode) with a mock fallback |
-| UI type | Hind Siliguri (Bangla + Latin body), Saira Condensed (display), Rajdhani (numerals) |
+| Type | Hind Siliguri (Bangla + Latin), Saira Condensed (display), Rajdhani (numerals) |
 
 ## Features (as built)
 
+- **Storefront chrome** — category mega-menu header (PC Parts, Laptops & Monitors, Gaming Gear, Audio & Wearables), scoped search with keyboard-navigable suggestions, account menu, live cart badge, admin-managed top strip, mobile drawer + search overlay, deep footer.
+- **Home page** — admin-managed hero carousel, live value strip, 20-department grid, current-offers rail, Build Advisor band, product tabs (Top rated / New arrivals / Under ৳15,000), department spotlights, promo cards, brand grid, FAQ. The hero includes an interactive 3D exploded **RigBd mainboard** (poster fallback on mobile / reduced motion / no WebGL).
+- **Catalog** — 1,655 active products across 20 departments; department mastheads, sibling chips, sticky filter sidebar (search, department, brand, price presets, rating, stock), sort, active chips, pagination, offer filter (`deal=1`) and discount sort.
+- **Product pages** — zoomable gallery on a board-green stage, offer pricing with countdown, key-spec tiles, quantity stepper + add-to-cart, delivery/seller card, sticky in-page nav, highlights, **Spec Bench** for GPUs and monitors (scroll-synced 3D schematic built only from real specs + fit/PSU/PPI meters), category spec stories and buying guides for other departments, full grouped spec sheet (collapsible, copy, print), review summary + filters + star review form, compare table with similar products, related products, recently viewed, mobile buy bar.
+- **Merchandising & admin console** — `/admin` (role-guarded): dashboard, banner CRUD (hero slides, promo cards, top strip, schedule window, themes), offers (regular/sale price + optional end date, end/restore), product approvals, sellers, orders. 5 launch banners and 12 launch offers are seeded.
 - **Accounts** — register/login (bcrypt + httpOnly JWT cookie), profile, addresses; roles: customer, seller, admin.
-- **Catalog** — 1,655 active products across 20 departments; search, category/brand/price/rating filters, sort, pagination; brand facets; product pages with spec sheets and reviews.
 - **Cart & checkout** — server-side cart with stock caps; delivery ৳60 per seller, free over ৳50,000; per-seller sub-orders; Stripe PaymentIntent + webhook (idempotent), mock provider for offline dev.
 - **Orders** — order history, per-seller status timeline (`placed → confirmed → packed → shipped → out_for_delivery → delivered`), tracking code/courier, cancel with restock.
 - **Seller tools** — apply for a shop (admin approval), product CRUD with approval flow, stock updates, order status management.
 - **Build Advisor** — free-text request → OpenAI intent extraction (strict JSON schema, EN/BN/Banglish) → user-confirmed intent → deterministic beam builder (budget-share scoring, GPU brand filter, iGPU rule for office builds) → **RigCheck** (12 compatibility/stock/budget rules) → swap parts → add whole build to cart → public share link.
-- **Design** — "solder-mask & silkscreen" theme (PCB green + copper), light/dark toggle persisted with no flash, mobile-first, keyboard accessible, reduced-motion aware.
+- **Design** — "solder-mask & silkscreen" v2: cool silkscreen canvas, deep board-green bands, copper actions, Rajdhani numerals, PCB motifs, light/dark toggle persisted without flash, keyboard accessible, reduced-motion aware.
 
 ## Repo structure
 
 ```text
-apps/web/            Next.js app (App Router, components, docs)
+apps/web/            Next.js app (App Router, components, admin console)
 apps/api/            Express API (src/, seed scripts, evals, Vercel function entry in api/)
 packages/shared/     Zod schemas + shared types (@rigbd/shared)
 supabase/            CLI config + SQL migrations (applied to the hosted project)
 research/            Collection/curation pipeline, seed catalog v3 (1,655 SKUs), summaries
-docs/                PROJECT_BLUEPRINT, ai-evaluation, PROMPTS (prompts log)
+docs/                PROJECT_BLUEPRINT, ai-evaluation, PROMPTS (core prompts log)
 scripts/research/    Python research collectors/curators (not app runtime)
 ```
 
@@ -57,12 +62,12 @@ supabase link --project-ref <ref>
 supabase db push --remote --password <DB_PASSWORD> --yes
 cp .env.example .env.local   # fill keys (never commit .env.local)
 
-pnpm seed                    # imports the 1,655-SKU catalog + demo accounts
+pnpm seed                    # imports the 1,655-SKU catalog + demo accounts + banners/offers
 pnpm dev:api                 # http://localhost:4000/api/v1/health
 pnpm dev:web                 # http://localhost:3000
 ```
 
-Seeded accounts (emails; passwords reset on re-seed):
+Seeded accounts (passwords reset on re-seed):
 
 | Role | Email | Password |
 |---|---|---|
@@ -77,6 +82,7 @@ pnpm typecheck                  # shared + api + web
 pnpm --filter @rigbd/web lint
 pnpm --filter @rigbd/api test   # RigCheck + builder unit tests (vitest)
 pnpm --filter @rigbd/api eval:ai  # 30-scenario intent-extraction eval → docs/ai-evaluation.md
+pnpm --filter @rigbd/api seed:merch  # banners, launch offers, category copy (idempotent)
 pnpm build                      # shared → api → web
 pnpm --filter @rigbd/api exec tsx src/builds/simulate.ts   # simulate builds against the DB
 ```
@@ -92,12 +98,14 @@ Storage for production publishing.
 
 ## Deployment
 
-- **Web** → Vercel project `rigbd-web` (root `apps/web`), env `API_INTERNAL_URL` → API production URL.
-- **API** → Vercel project `rigbd-api` (root `apps/api`, region `sin1` near the Supabase project), rewrites `/*` → `api/index.ts` (Express app), env from the table above. Stripe webhook endpoint: `POST /api/v1/payments/webhook/stripe`.
-- **Database** → hosted Supabase project; apply schema changes with `supabase db push --remote --yes`.
+- **Branches** — `production` is the Vercel production branch for both projects (pushes to `production` deploy production; `main` is kept in sync). Live storefront: https://rigbd-web.vercel.app/
+- **Web** → Vercel project `rigbd-web` (root `apps/web`, framework Next.js), env `API_INTERNAL_URL` → API production URL.
+- **API** → Vercel project `rigbd-api` (root `apps/api`, region `sin1`, rewrites `/*` → `api/index.ts`, builds `@rigbd/shared` before tracing the function). Stripe webhook endpoint: `POST /api/v1/payments/webhook/stripe`.
+- **Database** → hosted Supabase project; apply schema changes with `supabase db push --remote --yes`. Queries are serialized per API process in `apps/api/src/db.ts` so Supavisor's transaction pooler never receives pipelined statements.
 
 ## Data and licenses
 
 - Seed catalog: `research/raw/seed_catalog_v3.json` — 1,660 entries imported, 5 parse-artifact-price SKUs deactivated, 1 price repaired → **1,655 active**. Specs were collected from public product listings and cross-checked; see `research/SEED_CATALOG_V3.md`.
+- Launch offers: `apps/api/src/seed/merchandising.ts` lowers 12 products from their original catalog price (kept as `compare_at_price`) with staggered end dates; the original catalog price is the regular price.
 - Product images in development are reference URLs to public storefronts; replace with licensed or permitted images before public launch (plans: Supabase Storage bucket `product-images`).
 - **License:** MIT (`LICENSE`). Product names belong to their owners; no affiliation.

@@ -1,9 +1,9 @@
 # AGENTS.md — RigBd agent guide
 
-> Read this first. Keep changes small, verify before claiming done, and log
-> every AI-assisted session in `docs/PROMPTS.md` (expert-refine workflow there).
-> This file is the stable context cache: prefer pointers/summaries over
-> loading large data files (see "Context economy" below).
+> Read this first. Keep changes small, verify before claiming done, push in
+> small chunks (production + main), and keep `docs/PROMPTS.md` to core refined
+> prompts (see "Prompt workflow" below). This file is the stable context cache:
+> prefer pointers/summaries over loading large data files (see "Context economy").
 
 ## Mission
 
@@ -13,17 +13,32 @@ intent (the *only* AI step) → user confirms → deterministic builder + RigChe
 compatibility engine selects verified parts → cart/checkout. Full plan:
 `docs/PROJECT_BLUEPRINT.md` (read the relevant section, not the whole file).
 
-## Current state (2026-12-22)
+## Current state (2026-12-23)
 
-- **Phases 0–3 done + pushed** (private repo `Atik203/rigbd`, CI green):
-  monorepo + Supabase baseline, identity/catalog (1,660 seeded SKUs), commerce
-  (cart/checkout/Stripe+mock payments/orders), Build Advisor (mock/OpenAI intent
-  extraction + deterministic RigCheck builder, eval 100% budget/use on mock).
-- **Next: Phase 4** — Socket.IO messaging + seller/admin dashboard polish.
+- **Phases 0–3 done + live** (private repo `Atik203/rigbd`, CI green): monorepo
+  + Supabase migrations, identity/catalog (1,655 active SKUs of 1,660 imported),
+  commerce (cart/checkout/Stripe + mock payments/orders), Build Advisor
+  (OpenAI intent extraction + deterministic RigCheck builder).
+- **Storefront redesign v2 shipped** and live at https://rigbd-web.vercel.app/:
+  chrome header with category mega menu + scoped search suggestions + cart badge
+  + mobile drawer; merchandised home page with admin-managed hero/promo banners
+  and live offers; 3D exploded mainboard hero; interactive product pages
+  (Spec Bench 3D for GPU/monitor + RigCheck meters, category spec stories, full
+  spec sheet, reviews, compare, recently viewed); catalog v2; deep footer.
+- **Merchandising + admin console**: `/admin` (dashboard, banners CRUD, offers,
+  product approvals, sellers, orders) guarded by role; DB migration
+  `20261222170000_merchandising.sql` (banners table + products.deal_ends_at);
+  5 seeded launch banners + 12 launch offers (`seed:merch`).
+- **Deploy**: Vercel projects `rigbd-web` + `rigbd-api` deploy production from
+  the `production` branch (`main` kept in sync).
+- **Next (phase 2 ideas from the Spec Bench review)**: admin editing of product
+  specs/images (multi-image galleries), Build Advisor `?pin=<slug>` handoff +
+  `/builds/check`, compare API, price history, product media table.
 - Seed catalog v3: **1,660 SKUs, zero missing required specs**
   (`research/raw/seed_catalog_v3.json`; summary `research/SEED_CATALOG_V3.md`).
   Research pool (2,323 products) stays in `research/raw/full_pool.json` (gitignored).
-- Demo accounts: customer/admin/seller1–4 `@rigbd.demo` (passwords on the login page).
+- Seeded accounts (passwords reset on re-seed; not shown in the UI):
+  customer/admin/seller1–4 `@rigbd.demo`.
 
 ## Repo map
 
@@ -83,14 +98,20 @@ scripts/research/    Python research collectors/curators (not app runtime)
   `docs/PROMPTS.md`; raw dumps under `research/raw/` are gitignored except
   `seed_catalog_v3.json`.
 
-## Design system (frontend) — "solder mask & silkscreen"
+## Design system (frontend) — "solder mask & silkscreen" v2
 
-- Tokens in `apps/web/app/globals.css`: light = silkscreen paper (`--background
-  #f1f4ed`, ink `#0e231b`, copper `--primary #a65a0b`); dark = solder-mask green
-  (`--background #0a2219`, card `#0f2e23`, copper `#eeb24c`); plus `--success`,
-  `--warning`, `--board`, `--trace`. Utilities: `.font-display`, `.tag`
-  (Rajdhani technical labels, sentence case), `.tabular`, `.field`,
-  `.trace-rule`, `.board-in`.
+- Tokens in `apps/web/app/globals.css`: light = cool silkscreen (`--background
+  #f2f4f1`, ink `#0b1f18`, surface `#ffffff`, copper `--primary #a65a0b`, sale
+  `#b52214`); dark = solder-mask (`--background #071a13`, card `#0c251c`, copper
+  `#eeb24c`); board bands stay deep green (`--board #0c3b2c` light / `#123f30`
+  dark, `--board-fg`, `--board-muted`, `--board-line`); chrome header tokens
+  `--chrome-deep`, `--chrome`, `--chrome-fg`, `--chrome-muted`, `--chrome-accent`,
+  `--chrome-line`. Utilities: `.container-page` (max 80rem), `.font-display`,
+  `.price`, `.plate`, `.bg-blueprint`, `.tag` (Rajdhani labels, sentence case),
+  `.tabular`, `.field`, `.pdp-anchor`, `.story-bar`, `.board-in`, `.on-chrome`
+  (gold focus rings on dark chrome). Reuse semantic Tailwind colors
+  (`bg-surface-1|2|3`, `bg-board`, `text-primary-ink`, `bg-sale-soft`,
+  `text-success`...).
 - Fonts (next/font in `app/layout.tsx`): **Saira Condensed** (`font-display`,
   headings, natural case), **Hind Siliguri** (`font-sans`, covers Bangla+Latin —
   the UI has a Bangla tagline and Bangla hero line), **Rajdhani** (`font-mono`
@@ -102,12 +123,35 @@ scripts/research/    Python research collectors/curators (not app runtime)
   tells (cream+terracotta, accent-word headlines, dotted meta strings, arrow-
   suffixed links).
 - Copy is production-tone: no "demo/illustrative" text in the UI. Footer is
-  `components/site-footer.tsx` (brand, Shop/Build/Account columns, services strip).
-- Theme: `components/theme-toggle.tsx` (useSyncExternalStore + MutationObserver),
-  inline init script in layout head sets `.dark` from `localStorage(rigbd-theme)`
-  or system preference before paint, theme-color light `#f1f4ed` / dark `#0a2219`.
-  Use tokens only (`bg-card`, `text-muted-foreground`, `border-border`,
-  `text-success`, `bg-warning/10`, `text-primary`).
+  `components/site-footer.tsx` (deep chrome band: trust strip, grouped category
+  links, Build Advisor card, utility row). Storefront chrome is hidden on `/admin`
+  via `components/site-chrome-visibility.tsx`.
+- Header: `components/site-header.tsx` (RSC data loader) → `components/header/header-shell.tsx`
+  (client) with mega menu (`lib/catalog.ts` groups/icons/copy), `SearchBox`
+  (scoped suggestions `/api/v1/search/suggest`), account menu, cart badge
+  (`lib/cart-events.ts` custom event) and `MobileMenu` / `SearchOverlay` native
+  dialogs (`lib/use-modal-dialog.ts`).
+- Shared primitives: `components/ui/{button,badge,price,rating-stars,section-header,scroll-rail}.tsx`,
+  `components/product-card.tsx`, `components/product-image.tsx`. Cards/tiles use
+  `--radius-card`/`--radius-control`/`--radius-chip`.
+- 3D/interaction: home hero board (`components/home/hero-board-stage.tsx` +
+  `board-scene.tsx` + `board-poster.tsx`), PDP Spec Bench for GPU/monitor
+  (`components/pdp/bench/*`, pure model in `lib/pdp/bench-model.ts`) — all use
+  `three` + `@react-three/fiber` (`frameloop="demand"`, lazy dynamic import,
+  desktop-only gate, SVG poster fallback, no drei). Never claim to render the
+  exact product: label scenes as schematics built from listed specs.
+- PDP content: `app/products/[slug]/page.tsx` with `components/pdp/*`
+  (`gallery-stage`, `sub-nav`, `mobile-buy-bar`, `reviews-explorer`,
+  `spec-sheet`, `compare-table`, `spec-story`, `recently-viewed`, `bench/*`),
+  copy/spec metadata in `lib/pdp/{specs,highlights,bench-model}.ts`.
+- Admin: `app/admin/layout.tsx` (server role guard, `/login?next=`) +
+  `components/admin/*`; pages are client components using `apiClient`. Banners
+  and offers types/status helpers in `lib/admin-types.ts`; dates use Dhaka time
+  helpers in `lib/offers.ts`.
+- Theme: `components/theme-toggle.tsx` (useSyncExternalStore + MutationObserver;
+  `tone="chrome"` in header), inline init script in layout head sets `.dark` from
+  `localStorage(rigbd-theme)` or system preference before paint, theme-color light
+  `#f2f4f1` / dark `#071a13`. Use tokens only.
 - Images: always `components/product-image.tsx` (next/image, explicit
   width/height, branded fallback on 403/404; `compact` for small thumbs).
   Wrappers must be `relative` + fixed aspect/size. Reference-image hotlinks can
@@ -118,19 +162,27 @@ scripts/research/    Python research collectors/curators (not app runtime)
 
 ## Deployment (live)
 
-- Web: Vercel project `rigbd-web` (root `apps/web`, framework nextjs), env
-  `API_INTERNAL_URL=https://rigbd-api-atikurrahaman0304gmailcoms-projects.vercel.app`.
-- API: Vercel project `rigbd-api` (root `apps/api`, region `sin1`, framework
-  null, `apps/api/vercel.json` rewrites `/*` → `api/index.ts`; `public/`
-  placeholder satisfies the static output dir check). Env lives in Vercel
-  project settings (same keys as `.env.local`). Stripe webhook endpoint
-  registered at `https://rigbd-api-…vercel.app/api/v1/payments/webhook/stripe`.
-- CLI: run `vercel --prod --yes` from the repo root with root `.vercel` linked
+- **Storefront:** https://rigbd-web.vercel.app/ (Vercel project `rigbd-web`, root
+  `apps/web`, framework nextjs), env `API_INTERNAL_URL=https://rigbd-api-atikurrahaman0304gmailcoms-projects.vercel.app`.
+- **API:** Vercel project `rigbd-api` (root `apps/api`, region `sin1`, framework
+  null, `apps/api/vercel.json` builds `@rigbd/shared` then rewrites `/*` →
+  `api/index.ts`; `public/` placeholder satisfies the static output dir check).
+  Env lives in Vercel project settings (same keys as `.env.local`). Stripe
+  webhook endpoint registered at `https://rigbd-api-atikurrahaman0304gmailcoms-projects.vercel.app/api/v1/payments/webhook/stripe`.
+- **Branches:** both Vercel projects use GitHub branch `production` as the
+  production branch (`link.productionBranch` updated via `PATCH /v9/projects/:id/branch`
+  with `{"branch":"production"}`). Pushes to `production` trigger production
+  deploys; keep `main` in sync (`git push origin production:main`; if main
+  rejects because the `typecheck-build` check is still running, retry shortly).
+- **CLI:** run `vercel --prod --yes` from the repo root with root `.vercel` linked
   to the target project (`vercel link --yes --project rigbd-web|rigbd-api
-  --scope atikurrahaman0304gmailcoms-projects`). Both projects are connected to
-  GitHub `Atik203/rigbd` (pushes to main can trigger deploys).
-- DB options (`apps/api/src/db.ts`): `prepare:false` (Supabase transaction
-  pooler) and `ssl:"require"` for non-localhost hosts.
+  --scope atikurrahaman0304gmailcoms-projects`).
+- **DB options (`apps/api/src/db.ts`):** `max: 1`, `prepare:false` and
+  `ssl:"require"` (non-localhost). `serializeSql()` queues all top-level queries
+  and transactions per process because Supavisor's transaction pooler (port 6543)
+  hangs when postgres.js pipelines 4+ statements on one connection. Never remove
+  the serial queue while on the transaction pooler. Local API concurrency test:
+  12 concurrent requests ~1.6s.
 
 ## Conventions
 
@@ -138,8 +190,10 @@ scripts/research/    Python research collectors/curators (not app runtime)
   without a comment explaining why.
 - Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`,
   `test:`). Small PRs; update `docs/PROMPTS.md` in any PR that used AI help.
-- UI: shadcn/ui components via `components.json` aliases (`@/components/ui`),
-  lucide icons only (no emoji in UI), mobile-first responsive.
+- UI: custom primitives in `components/ui/*` (button, badge, price, rating-stars,
+  section-header, scroll-rail) — no runtime UI kit; lucide icons only (no emoji
+  in UI); mobile-first responsive. Run `check_ui.mjs` (0 issues / 0px overflow /
+  visible focus) before calling a page done.
 - Auth: `GET /api/v1/auth/session` → `{user|null}` always 200 (use for UI state);
   `/auth/me` is the 401-returning strict check. Client helper `getSession()` in
   `lib/api.ts`.
@@ -170,14 +224,15 @@ scripts/research/    Python research collectors/curators (not app runtime)
    may be collected politely (robots + rate limits); expression stays ours.
 3. Verify before claiming done: typecheck + build + relevant endpoint/UI check.
 4. Hosted Supabase mutations need explicit user approval + `--yes` (agent mode).
-5. Keep `docs/PROMPTS.md` current (expert-refine workflow below).
+5. Keep `docs/PROMPTS.md` current (refined prompts only, see workflow below).
 
-## Prompt workflow (user → expert → log)
+## Prompt workflow (refine → execute → log the prompt)
 
-When the user gives a rough prompt: (1) silently refine it into a precise
-expert prompt (goal, context, constraints, output, verification), (2) execute
-the refined version, (3) log original (summarized) + refined + outcome in
-`docs/PROMPTS.md`. See that file's workflow section.
+When the user gives a rough prompt: (1) silently refine it into a precise prompt
+(goal, context, constraints, output, verification), (2) execute the refined
+version, (3) log only that refined prompt (one `Prompt` column) plus the outcome
+in `docs/PROMPTS.md`. Keep only core project-related prompts; no meta/workflow
+rows, no "expert refined" naming.
 
 ## Context economy (max caching)
 

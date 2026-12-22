@@ -6,9 +6,26 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
+### Added — Storefront redesign v2, merchandising, admin console & Spec Bench (2026-12-23)
+
+- **Header & navigation** — green chrome header with search-first brand row, scoped search suggestions (products/categories/brands, keyboard combobox, recent searches), category mega menu (curated groups + All Categories), Offers + Build Advisor entries, account menu, live cart badge, admin-managed top strip, mobile drawer and full-screen search overlay.
+- **Home page** — admin-managed hero carousel (board/ink/copper themes, image or 3D visual), overlapping value strip, 20-department icon grid, current-offers rail, Build Advisor band, popular product tabs, GPU/laptop spotlights, promo cards, brand grid and FAQ. The hero includes an interactive 3D exploded mainboard (`three` + `@react-three/fiber`, lazily mounted, pointer parallax, explode toggle, part callouts, SVG poster fallback, mobile/reduced-motion/no-WebGL gating).
+- **Product pages** — rebuilt as an interactive brochure: zoom/pin gallery on a board-green stage, offer countdown, key-spec tiles, sticky section nav and mobile buy bar, spec-derived highlights, category spec stories and buying guides, full grouped spec sheet (collapsible, copy, print), review distribution + filters + star review form, compare table, related products, recently viewed and JSON-LD.
+- **Spec Bench (3D)** — GPU and monitor feature stories with a procedural schematic built only from real specs (GPU length, 1 block per GB of VRAM, power target; monitor aspect, refresh sweep, size), scroll-synced chapters, exploded view and callouts, plus RigCheck meters (GPU fit check, PSU headroom; monitor PPI and refresh comparison). Poster fallback on mobile, reduced motion or no WebGL.
+- **Catalog v2** — department masthead, sibling chips and quick filters, sticky filter sidebar (search, department, brand, price presets, rating, stock), mobile filter disclosure, auto-submitting sort, active filter chips, pagination, offer filter/sort and dedicated empty/error states.
+- **Merchandising backend & admin console** — `banners` table and `products.deal_ends_at` migration; public `/banners`, `/search/suggest`, `/merchandising/home`; admin banner CRUD, offers (regular/sale/end date), extended stats; 5 launch banners + 12 launch offers seeded (`seed:merch`); `/admin` console (dashboard, banners, offers, product approvals, sellers, orders) guarded by admin role with storefront chrome hidden on admin routes and `/login?next=` redirect support.
+- **Design system v2** — cool silkscreen canvas, deep board/chrome green surfaces, copper actions, sale/success/warning/info tones, shared primitives (Badge, Price, RatingStars, SectionHeader, ScrollRail), restyled product cards, 1280px container and a deep-green footer.
+
+### Fixed
+
+- API DB access serializes statements per process (`apps/api/src/db.ts`, one connection) so Supavisor's transaction pooler never hangs on pipelined statements under concurrent requests; verified 12 concurrent requests in ~1.6s (previously timed out).
+- Vercel API build compiles `@rigbd/shared` before tracing the serverless function; production and preview deployments use `production`/`main` respectively (Vercel production branch switched from `main` to `production`; `main` kept in sync).
+- Accessibility audit fixes: visible focus indicator on desktop search and quantity inputs; distinct Build Advisor CTA labels. `check_ui` on home, catalog, GPU/monitor/keyboard PDPs: 0 issues, 0px overflow, 0 focus gaps (remaining console entries are external hotlink 403s).
+- `docs/PROMPTS.md` trimmed to core project prompts with a single refined `Prompt` column.
+
 ### Deployment (Vercel)
 
-- Web (`rigbd-web`) and API (`rigbd-api`, Express as a serverless function, region sin1) deployed to Vercel production with env vars, pooler-safe Postgres options (`prepare:false`, TLS), `/api` rewrites, and a real Stripe webhook endpoint. Live production smoke: login, OpenAI intent extraction, build (৳149,445), cart, Stripe PaymentIntent → card confirm → webhook → order paid.
+- Web (`rigbd-web`, live at https://rigbd-web.vercel.app/) and API (`rigbd-api`, deployed from the `production` branch, Express as a serverless function, region sin1) deployed to Vercel production with env vars, pooler-safe Postgres options (`prepare:false`, TLS), `/api` rewrites, and a real Stripe webhook endpoint. Live production smoke: login, OpenAI intent extraction, build (৳149,445), cart, Stripe PaymentIntent → card confirm → webhook → order paid.
 - Production-tone copy: removed demo/illustrative wording across the storefront; added a multi-column footer (shop/build/account + services strip); cleaned seeded product descriptions; renamed seeded account display names; header strip now shows delivery offer.
 - Second design pass ("solder-mask & silkscreen"): PCB green + copper palette (light silkscreen / dark solder-mask), Hind Siliguri (Bangla + Latin), Saira Condensed display, Rajdhani numerals, chip mark logo with Bangla tagline, bill-of-materials hero card, board traces, trace-rule dividers, pad-ring tiles; removed previous cream/terracotta look, eyebrows, hard shadows and numbered-everything pattern. `check_ui`: 0 issues and 0px overflow at 375/1280 on all pages.
 
