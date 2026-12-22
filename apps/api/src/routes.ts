@@ -31,7 +31,19 @@ import jwt from "jsonwebtoken";
 import { getIntentProvider, PROMPT_VERSION } from "./ai/provider";
 import { buildInvoicePdf } from "./invoice";
 import { buildPC } from "./builds/builder";
-import { totalOf, validateBuild, type PartProduct } from "./builds/rigcheck";
+import {
+  candidateCompatibility,
+  CATEGORY_LABELS,
+  checkBuildDetailed,
+  COMPONENT_CATEGORIES,
+  describePart,
+  requiredCategories,
+  SLOT_ORDER,
+  totalOf,
+  validateBuild,
+  type BuildParts,
+  type PartProduct,
+} from "./builds/rigcheck";
 import { getJwtSecret } from "./env";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1069,8 +1081,21 @@ export function registerRoutes(app: Express): void {
     ok(res, { items: rows });
   }));
 
-  // ------------------------------------------------------------ Build Advisor (Phase 3)
-  const COMPONENT_SLUGS = ["processor", "motherboard", "ram", "graphics-card", "storage", "psu", "case", "cooler"];
+  // ------------------------------------------------------------ Build Advisor + Manual PC Builder
+  const COMPONENT_SLUGS: string[] = [...COMPONENT_CATEGORIES];
+  const componentCategoryEnum = z.enum(COMPONENT_CATEGORIES);
+
+  const selectedItemsSchema = z.object({
+    processor: z.string().uuid().optional(),
+    motherboard: z.string().uuid().optional(),
+    ram: z.string().uuid().optional(),
+    "graphics-card": z.string().uuid().optional(),
+    storage: z.string().uuid().optional(),
+    psu: z.string().uuid().optional(),
+    case: z.string().uuid().optional(),
+    cooler: z.string().uuid().optional(),
+  });
+  type SelectedItems = z.infer<typeof selectedItemsSchema>;
 
   function productLike(row: DbRow): PartProduct {
     return {
@@ -1086,6 +1111,51 @@ export function registerRoutes(app: Express): void {
     };
   }
 
+  function buildParts(build: DbRow): Record<string, PartProduct> {
+    const parts: Record<string, PartProduct> = {};
+    for (const item of build.items as DbRow[]) {
+      parts[String(item.category_slug)] = {
+        id: String(item.product_id),
+        name: String(item.product_name),
+        slug: item.product_slug as string | undefined,
+        brand: (item.brand as string | null) ?? null,
+        price: Number(item.price_snapshot),
+        stock: Number(item.stock),
+        category: String(item.category_slug),
+        specs: (item.specs ?? {}) as Record<string, unknown>,
+        imageUrl: ((item.image_urls as string[] | undefined)?.[0] ?? null) as string | null,
+      };
+    }
+    return parts;
+  }
+
+  function gpuRequired(build: DbRow): boolean {
+    const intent = (build.intent ?? {}) as { primaryUse?: string | null };
+    return ["gaming", "editing", "streaming", "3d"].includes(intent.primaryUse ?? "general");
+  }
+
+  /** Attach a fresh RigCheck (physical compatibility + stock, no budget) to a saved build. */
+  function attachCheck(build: DbRow): DbRow {
+    const parts = buildParts(build) as BuildParts;
+    const requireGpu = gpuRequired(build);
+    const detailed = checkBuildDetailed(parts, { requireGpu, budgetBdt: null });
+    return {
+      ...build,
+      check: {
+        ok: detailed.ok,
+        checks: detailed.checks,
+        summary: detailed.summary,
+        missing: detailed.missing,
+        errors: detailed.errors,
+        estimatedWattage: detailed.estimatedWattage,
+        gpuRecommendedPsuW: detailed.gpuRecommendedPsuW,
+        recommendedPsuW: detailed.recommendedPsuW,
+        itemCount: detailed.itemCount,
+        total: detailed.total,
+      },
+    };
+  }
+
   async function loadBuild(id: string): Promise<DbRow | null> {
     const [build] = (await sql`select * from builds where id = ${id}`) as unknown as DbRow[];
     if (!build) return null;
@@ -1095,8 +1165,9 @@ export function registerRoutes(app: Express): void {
       from build_items bi
       join products p on p.id = bi.product_id
       join categories c on c.id = p.category_id
-      where bi.build_id = ${id}`;
-    return { ...build, items };
+      where bi.build_id = ${id}
+      order by bi.id asc`;
+    return attachCheck({ ...build, items });
   }
 
   function optionalUserId(req: Request): string | null {
@@ -1120,44 +1191,412 @@ export function registerRoutes(app: Express): void {
     return null;
   }
 
+  /** Load selected component IDs from the catalog, enforcing category, active + approved. */
+  async function resolveSelectedParts(selected: Record<string, string | undefined>): Promise<{
+    parts: BuildParts;
+    categoryIdByProduct: Map<string, string>;
+    unavailable: string[];
+  }> {
+    const entries = Object.entries(selected).filter(
+      ([cat, id]) => COMPONENT_SLUGS.includes(cat) && typeof id === "string" && id.length > 0,
+    ) as Array<[string, string]>;
+    const ids = [...new Set(entries.map(([, id]) => id))];
+    if (!ids.length) return { parts: {}, categoryIdByProduct: new Map(), unavailable: [] };
+    const rows = (await sql`
+      select p.id, p.category_id, p.name, p.slug, p.brand, p.price, p.stock, p.image_urls, p.specs,
+             c.slug as category_slug
+      from products p join categories c on c.id = p.category_id
+      where p.id in ${sql(ids)} and p.is_active = true and p.approval_status = 'approved'
+        and c.slug in ${sql(COMPONENT_SLUGS)}`) as unknown as DbRow[];
+    const byId = new Map(rows.map((r) => [String(r.id), r]));
+    const parts: BuildParts = {};
+    const categoryIdByProduct = new Map<string, string>();
+    const unavailable: string[] = [];
+    for (const [cat, id] of entries) {
+      const row = byId.get(id);
+      if (!row || String(row.category_slug) !== cat) {
+        unavailable.push(id);
+        continue;
+      }
+      parts[cat] = productLike(row);
+      categoryIdByProduct.set(id, String(row.category_id));
+    }
+    return { parts, categoryIdByProduct, unavailable };
+  }
+
+  /** Serialise a manual-builder check payload (used by live check + the builder UI). */
+  function buildCheckPayload(parts: BuildParts, opts: { requireGpu: boolean; budgetBdt: number | null }) {
+    const detailed = checkBuildDetailed(parts, { requireGpu: opts.requireGpu, budgetBdt: opts.budgetBdt });
+    const items = SLOT_ORDER.filter((cat) => parts[cat]).map((cat) => {
+      const p = parts[cat]!;
+      return {
+        category: cat,
+        categoryLabel: CATEGORY_LABELS[cat] ?? cat,
+        productId: p.id,
+        name: p.name,
+        slug: p.slug ?? null,
+        brand: p.brand ?? null,
+        price: p.price,
+        stock: p.stock,
+        imageUrl: p.imageUrl ?? null,
+        specs: p.specs,
+        reason: describePart(cat, p),
+      };
+    });
+    return {
+      ok: detailed.ok,
+      checks: detailed.checks,
+      summary: detailed.summary,
+      missing: detailed.missing,
+      required: requiredCategories(parts, opts.requireGpu),
+      errors: detailed.errors,
+      total: detailed.total,
+      itemCount: detailed.itemCount,
+      estimatedWattage: detailed.estimatedWattage,
+      gpuRecommendedPsuW: detailed.gpuRecommendedPsuW,
+      recommendedPsuW: detailed.recommendedPsuW,
+      budgetBdt: opts.budgetBdt,
+      budgetDelta: opts.budgetBdt != null ? opts.budgetBdt - detailed.total : null,
+      requireGpu: opts.requireGpu,
+      items,
+    };
+  }
+
+  async function uniqueBuildSlug(title: string): Promise<string> {
+    const base = slugify(title) || "pc-build";
+    let slug = `${base}-${randomUUID().slice(0, 6)}`;
+    for (let i = 0; i < 5; i++) {
+      const [taken] = await sql`select id from builds where public_slug = ${slug}`;
+      if (!taken) break;
+      slug = `${base}-${randomUUID().slice(0, 6)}`;
+    }
+    return slug;
+  }
+
+  // ---- Build Advisor v2: extraction with per-user rate limits + telemetry ----
+  const EXTRACT_WINDOW_LIMIT = 10;
+  const EXTRACT_DAILY_CAP = 60;
+
   app.post("/api/v1/builds/extract", requireAuth, wrap(async (req, res) => {
     const input = parse(z.object({ text: z.string().trim().min(3).max(2000) }), req.body);
+    const userId = req.user!.id;
+
+    const [{ recent }] = (await sql`
+      select count(*)::int as recent from ai_runs
+      where user_id = ${userId} and stage = 'intent_extraction' and created_at > now() - interval '10 minutes'`) as unknown as Array<{ recent: number }>;
+    if (Number(recent) >= EXTRACT_WINDOW_LIMIT) {
+      return fail(res, 429, "RATE_LIMITED", "AI request limit reached (10 per 10 minutes). Try again shortly or use the guided form.");
+    }
+    const [{ today }] = (await sql`
+      select count(*)::int as today from ai_runs
+      where user_id = ${userId} and stage = 'intent_extraction' and created_at > now() - interval '1 day'`) as unknown as Array<{ today: number }>;
+    if (Number(today) >= EXTRACT_DAILY_CAP) {
+      return fail(res, 429, "RATE_LIMITED", "Daily AI request limit reached. Try again tomorrow or use the guided form.");
+    }
+
     const provider = getIntentProvider();
     const started = Date.now();
     try {
       const result = await provider.extractIntent(input.text);
-      await sql`
-        insert into ai_runs (stage, model, prompt_version, raw_output, schema_ok, latency_ms)
-        values ('intent_extraction', ${result.model}, ${PROMPT_VERSION}, ${sql.json(result.raw as never)}, true, ${result.latencyMs})`;
+      const [run] = (await sql`
+        insert into ai_runs (user_id, stage, model, prompt_version, raw_output, schema_ok, latency_ms, token_usage)
+        values (${userId}, 'intent_extraction', ${result.model}, ${PROMPT_VERSION}, ${sql.json(result.raw as never)}, true, ${result.latencyMs},
+                ${result.usage ? sql.json(result.usage as never) : null})
+        returning id`) as unknown as Array<{ id: string }>;
       ok(res, {
         intent: result.intent,
         provider: result.provider,
-        model: result.model,
         latencyMs: result.latencyMs,
         promptVersion: PROMPT_VERSION,
+        extractId: run.id,
         fallback: false,
       });
     } catch (err) {
       await sql`
-        insert into ai_runs (stage, model, prompt_version, raw_output, schema_ok, latency_ms)
-        values ('intent_extraction', ${provider.model}, ${PROMPT_VERSION}, ${sql.json({ error: String(err) } as never)}, false, ${Date.now() - started})`;
+        insert into ai_runs (user_id, stage, model, prompt_version, raw_output, schema_ok, latency_ms)
+        values (${userId}, 'intent_extraction', ${provider.model}, ${PROMPT_VERSION}, ${sql.json({ error: String(err) } as never)}, false, ${Date.now() - started})`;
       ok(res, {
         intent: null,
         provider: provider.name,
-        model: provider.model,
         latencyMs: Date.now() - started,
         promptVersion: PROMPT_VERSION,
+        extractId: null,
         fallback: true,
         message: "AI extraction unavailable — please use the guided form.",
       });
     }
   }));
 
+  // ---- Manual builder: live RigCheck (auth optional) ----
+  app.post("/api/v1/builds/check", wrap(async (req, res) => {
+    const input = parse(
+      z.object({
+        items: selectedItemsSchema.default({}),
+        requireGpu: z.boolean().optional().default(false),
+        budgetBdt: z.number().int().positive().max(100_000_000).nullable().optional(),
+      }),
+      req.body ?? {},
+    );
+    const { parts, unavailable } = await resolveSelectedParts(input.items);
+    ok(res, {
+      ...buildCheckPayload(parts, { requireGpu: input.requireGpu, budgetBdt: input.budgetBdt ?? null }),
+      unavailableIds: unavailable,
+    });
+  }));
+
+  // ---- Manual builder: compatible part chooser (auth optional) ----
+  type PartFilterField = { key: string; label: string; kind: "select" | "min" | "max" | "toggle" | "contains"; unit?: string };
+  const PART_FILTER_FIELDS: Record<string, PartFilterField[]> = {
+    processor: [
+      { key: "socket", label: "Socket", kind: "select" },
+      { key: "cores", label: "Cores (min)", kind: "min" },
+      { key: "tdp_w", label: "TDP (max)", kind: "max", unit: "W" },
+      { key: "includes_cooler", label: "Includes cooler", kind: "toggle" },
+    ],
+    motherboard: [
+      { key: "socket", label: "Socket", kind: "select" },
+      { key: "ram_type", label: "Memory type", kind: "select" },
+      { key: "form_factor", label: "Form factor", kind: "select" },
+      { key: "m2_slots", label: "M.2 slots (min)", kind: "min" },
+      { key: "wifi", label: "Wi-Fi", kind: "toggle" },
+    ],
+    ram: [
+      { key: "type", label: "Type", kind: "select" },
+      { key: "capacity_gb", label: "Capacity (min)", kind: "min", unit: "GB" },
+      { key: "speed_mhz", label: "Speed (min)", kind: "min", unit: "MHz" },
+    ],
+    "graphics-card": [
+      { key: "chipset", label: "Chipset", kind: "select" },
+      { key: "vram_gb", label: "VRAM (min)", kind: "min", unit: "GB" },
+      { key: "length_mm", label: "Length (max)", kind: "max", unit: "mm" },
+    ],
+    storage: [
+      { key: "kind", label: "Type", kind: "select" },
+      { key: "capacity_gb", label: "Capacity (min)", kind: "min", unit: "GB" },
+    ],
+    psu: [
+      { key: "wattage", label: "Wattage (min)", kind: "min", unit: "W" },
+      { key: "efficiency", label: "Efficiency", kind: "select" },
+      { key: "modular", label: "Modular", kind: "toggle" },
+      { key: "form_factor", label: "Form factor", kind: "select" },
+    ],
+    case: [
+      { key: "supported_form_factors", label: "Supports board", kind: "contains" },
+      { key: "color", label: "Colour", kind: "select" },
+      { key: "max_gpu_length_mm", label: "GPU clearance (min)", kind: "min", unit: "mm" },
+    ],
+    cooler: [
+      { key: "kind", label: "Type", kind: "select" },
+      { key: "supported_sockets", label: "Supports socket", kind: "contains" },
+      { key: "height_mm", label: "Height (max)", kind: "max", unit: "mm" },
+    ],
+  };
+
+  const partsQuerySchema = z.object({
+    category: componentCategoryEnum,
+    selected: selectedItemsSchema.default({}),
+    requireGpu: z.boolean().optional().default(false),
+    q: z.string().trim().max(120).optional().default(""),
+    brand: z.string().trim().max(80).optional(),
+    sort: z.enum(["recommended", "price-asc", "price-desc", "rating", "newest"]).optional().default("recommended"),
+    page: z.coerce.number().int().min(1).max(500).optional().default(1),
+    pageSize: z.coerce.number().int().min(1).max(60).optional().default(12),
+    compatibleOnly: z.boolean().optional().default(true),
+    inStock: z.boolean().optional().default(true),
+    filters: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+  });
+
+  app.post("/api/v1/builds/parts", wrap(async (req, res) => {
+    const input = parse(partsQuerySchema, req.body ?? {});
+    const fields = PART_FILTER_FIELDS[input.category] ?? [];
+    const fieldByKey = new Map(fields.map((f) => [f.key, f]));
+    const filters = input.filters ?? {};
+
+    // 1) Filter in SQL using only allow-listed spec keys and parameterised values.
+    let where = sql`where p.is_active = true and p.approval_status = 'approved' and c.slug = ${input.category}`;
+    if (input.q) {
+      const pat = `%${input.q.replace(/[%_]/g, "\\$&")}%`;
+      where = sql`${where} and (p.name ilike ${pat} or p.brand ilike ${pat})`;
+    }
+    if (input.brand) where = sql`${where} and lower(p.brand) = lower(${input.brand})`;
+    if (input.inStock) where = sql`${where} and p.stock > 0`;
+    for (const [key, raw] of Object.entries(filters)) {
+      const field = fieldByKey.get(key);
+      if (!field || raw === null || raw === undefined || raw === "") continue;
+      if (field.kind === "toggle") {
+        if (raw === true || raw === "true") where = sql`${where} and lower(p.specs->>${key}) = 'true'`;
+        continue;
+      }
+      if (field.kind === "select") {
+        where = sql`${where} and lower(trim(p.specs->>${key})) = lower(${String(raw)})`;
+      } else if (field.kind === "contains") {
+        where = sql`${where} and exists (
+          select 1 from jsonb_array_elements_text(
+            case when jsonb_typeof(p.specs->${key}) = 'array' then p.specs->${key} else '[]'::jsonb end
+          ) as v where lower(v) = lower(${String(raw)})
+        )`;
+      } else {
+        const n = Number(raw);
+        if (!Number.isFinite(n)) continue;
+        if (field.kind === "min") {
+          where = sql`${where} and jsonb_typeof(p.specs->${key}) = 'number' and (p.specs->>${key})::numeric >= ${n}`;
+        } else {
+          where = sql`${where} and jsonb_typeof(p.specs->${key}) = 'number' and (p.specs->>${key})::numeric <= ${n}`;
+        }
+      }
+    }
+    const rows = (await sql`
+      select p.*, c.slug as category_slug
+      from products p join categories c on c.id = p.category_id
+      ${where}
+      order by p.created_at desc
+      limit 500`) as unknown as DbRow[];
+
+    // 2) Facet options + brands come from the whole category so options never disappear.
+    const allRows = (await sql`
+      select p.specs, p.brand from products p join categories c on c.id = p.category_id
+      where p.is_active = true and p.approval_status = 'approved' and c.slug = ${input.category}`) as unknown as DbRow[];
+    const options: Record<string, string[]> = {};
+    const brandSet = new Set<string>();
+    for (const row of allRows) {
+      if (row.brand) brandSet.add(String(row.brand));
+      const specs = (row.specs ?? {}) as Record<string, unknown>;
+      for (const field of fields) {
+        if (field.kind !== "select" && field.kind !== "contains") continue;
+        const raw = specs[field.key];
+        const vals = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" && raw ? [raw] : [];
+        const set = (options[field.key] ??= []);
+        for (const v of vals) if (!set.includes(v)) set.push(v);
+      }
+    }
+    for (const key of Object.keys(options)) options[key].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const brands = [...brandSet].sort((a, b) => a.localeCompare(b));
+
+    // 3) Annotate every candidate with server-side compatibility against the current build.
+    const { parts } = await resolveSelectedParts(input.selected);
+    const selectedId = parts[input.category]?.id ?? null;
+    const now = Date.now();
+    const annotated = rows.map((row) => {
+      const p = productLike(row);
+      const compat = candidateCompatibility(parts, input.category, p, { requireGpu: input.requireGpu });
+      const compareRaw = row.compare_at_price != null ? Number(row.compare_at_price) : null;
+      const dealLive = compareRaw !== null && compareRaw > p.price && (!row.deal_ends_at || new Date(String(row.deal_ends_at)).getTime() > now);
+      return {
+        id: p.id,
+        name: p.name,
+        slug: p.slug ?? "",
+        brand: p.brand ?? null,
+        price: p.price,
+        compareAtPrice: dealLive ? compareRaw : null,
+        stock: p.stock,
+        imageUrls: ((row.image_urls as string[] | null) ?? []) as string[],
+        ratingAvg: Number(row.rating_avg ?? 0),
+        ratingCount: Number(row.rating_count ?? 0),
+        specs: p.specs,
+        categorySlug: input.category,
+        reason: describePart(input.category, p),
+        compatible: compat.compatible,
+        reasons: compat.reasons,
+        selected: p.id === selectedId,
+        createdAt: String(row.created_at ?? ""),
+      };
+    });
+
+    if (input.sort === "price-asc") annotated.sort((a, b) => a.price - b.price);
+    else if (input.sort === "price-desc") annotated.sort((a, b) => b.price - a.price);
+    else if (input.sort === "rating") annotated.sort((a, b) => b.ratingAvg - a.ratingAvg || b.ratingCount - a.ratingCount);
+    else if (input.sort === "newest") annotated.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    else {
+      annotated.sort(
+        (a, b) => Number(b.compatible) - Number(a.compatible) || b.ratingCount - a.ratingCount || b.ratingAvg - a.ratingAvg,
+      );
+    }
+
+    const compatibleTotal = annotated.filter((i) => i.compatible).length;
+    const list = input.compatibleOnly ? annotated.filter((i) => i.compatible) : annotated;
+    const total = list.length;
+    const start = (input.page - 1) * input.pageSize;
+    const items = list.slice(start, start + input.pageSize);
+    ok(res, {
+      category: input.category,
+      categoryLabel: CATEGORY_LABELS[input.category] ?? input.category,
+      items,
+      total,
+      page: input.page,
+      pageSize: input.pageSize,
+      compatibleTotal,
+      fields: fields.map((f) => ({
+        ...f,
+        options: f.kind === "select" || f.kind === "contains" ? (options[f.key] ?? []) : undefined,
+      })),
+      brands,
+    });
+  }));
+
+  // ---- Manual builder: save a verified build (auth required) ----
+  const manualBuildSchema = z.object({
+    items: selectedItemsSchema,
+    title: z.string().trim().min(2).max(160).optional(),
+    isPublic: z.boolean().optional().default(false),
+    intentSummary: z.string().trim().max(500).optional(),
+    requireGpu: z.boolean().optional().default(false),
+    budgetBdt: z.number().int().positive().max(100_000_000).nullable().optional(),
+  });
+
+  app.post("/api/v1/builds/manual", requireAuth, wrap(async (req, res) => {
+    const input = parse(manualBuildSchema, req.body ?? {});
+    const { parts, categoryIdByProduct, unavailable } = await resolveSelectedParts(input.items);
+    if (unavailable.length) {
+      return fail(res, 400, "PART_UNAVAILABLE", "Some selected parts are no longer available — remove them in the builder and run RigCheck again.");
+    }
+    if (!Object.keys(parts).length) return fail(res, 400, "EMPTY_BUILD", "Choose at least one part before saving the build.");
+    const budgetBdt = input.budgetBdt ?? null;
+    const detailed = checkBuildDetailed(parts, { requireGpu: input.requireGpu, budgetBdt });
+    if (!detailed.ok) {
+      const missing = detailed.missing.map((c) => CATEGORY_LABELS[c] ?? c);
+      const issues = [...detailed.errors, ...(missing.length ? [`missing parts: ${missing.join(", ")}`] : [])];
+      return fail(res, 422, "RIGCHECK_FAILED", issues.join("; "));
+    }
+    const title = input.title?.trim() || "Custom PC build";
+    const slug = await uniqueBuildSlug(title);
+    const intent = intentSchema.parse({
+      budgetBdt,
+      primaryUse: input.requireGpu ? "gaming" : "general",
+      target: null,
+      brands: [],
+      avoidBrands: [],
+      formFactor: null,
+      color: null,
+      notes: input.intentSummary ?? null,
+      confidence: 1,
+      missingFields: [],
+    });
+    const usedCats = SLOT_ORDER.filter((cat) => parts[cat]);
+    const reasons: Record<string, string> = {};
+    for (const cat of usedCats) reasons[cat] = describePart(cat, parts[cat]!);
+    const rationale = usedCats.map((cat) => `${CATEGORY_LABELS[cat] ?? cat}: ${reasons[cat]}`).join("\n");
+    const created = await sql.begin(async (tx) => {
+      const [b] = await tx`
+        insert into builds (user_id, public_slug, title, prompt_text, intent, rationale, warnings, total_price, model, prompt_version, is_public, source)
+        values (${req.user!.id}, ${slug}, ${title}, null, ${tx.json(intent as never)}, ${rationale}, ${tx.json([] as never)},
+                ${detailed.total}, null, null, ${input.isPublic}, 'manual')
+        returning *`;
+      for (const cat of usedCats) {
+        const part = parts[cat]!;
+        await tx`
+          insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
+          values (${b.id}, ${categoryIdByProduct.get(part.id)!}, ${part.id}, ${part.price}, ${reasons[cat] ?? null})`;
+      }
+      return b;
+    });
+    ok(res, { build: await loadBuild(created.id) }, 201);
+  }));
+
+  // ---- Build Advisor: create a build from a confirmed intent ----
   const buildCreateSchema = z.object({
     title: z.string().trim().max(160).optional(),
     promptText: z.string().trim().max(2000).optional(),
-    model: z.string().trim().max(120).optional(),
-    promptVersion: z.string().trim().max(40).optional(),
+    extractId: z.string().uuid().optional(),
     intent: intentSchema,
   });
 
@@ -1183,19 +1622,25 @@ export function registerRoutes(app: Express): void {
     const check = validateBuild(result.items, { requireGpu, budgetBdt: result.warnings.length ? null : input.intent.budgetBdt });
     if (!check.ok) return fail(res, 422, "BUILD_FAILED", `RigCheck failed: ${check.errors.join("; ")}`);
 
-    let slug = `${slugify(input.title || `pc-build-${input.intent.primaryUse ?? "general"}`) || "pc-build"}-${randomUUID().slice(0, 6)}`;
-    for (let i = 0; i < 5; i++) {
-      const [taken] = await sql`select id from builds where public_slug = ${slug}`;
-      if (!taken) break;
-      slug = `${slug}-${randomUUID().slice(0, 4)}`;
+    // Server decides model / prompt version / source from the extraction run — never from the client.
+    let extraction: DbRow | null = null;
+    if (input.extractId) {
+      const [run] = (await sql`
+        select id, model, prompt_version from ai_runs
+        where id = ${input.extractId} and user_id = ${req.user!.id} and stage = 'intent_extraction' and schema_ok = true`) as unknown as DbRow[];
+      extraction = run ?? null;
     }
+    const source = extraction ? "ai" : "guided";
+    const model = extraction && extraction.model ? String(extraction.model) : null;
+    const promptVersion = extraction ? String(extraction.prompt_version ?? PROMPT_VERSION) : null;
+    const slug = await uniqueBuildSlug(input.title || `pc-build-${input.intent.primaryUse ?? "general"}`);
     const rationale = Object.entries(result.reasons).map(([c, r]) => `${c}: ${r}`).join("\n");
     const build = await sql.begin(async (tx) => {
       const [created] = await tx`
-        insert into builds (user_id, public_slug, title, prompt_text, intent, rationale, warnings, total_price, model, prompt_version, is_public)
+        insert into builds (user_id, public_slug, title, prompt_text, intent, rationale, warnings, total_price, model, prompt_version, is_public, source)
         values (${req.user!.id}, ${slug}, ${input.title ?? null}, ${input.promptText ?? null},
                 ${tx.json(input.intent as never)}, ${rationale}, ${tx.json(result.warnings as never)},
-                ${result.total}, ${input.model ?? null}, ${input.promptVersion ?? PROMPT_VERSION}, false)
+                ${result.total}, ${model}, ${promptVersion}, false, ${source})
         returning *`;
       for (const [cat, part] of Object.entries(result.items)) {
         if (!part) continue;
@@ -1203,9 +1648,12 @@ export function registerRoutes(app: Express): void {
           insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
           values (${created.id}, ${categoryIdByPart.get(part.id)!}, ${part.id}, ${part.price}, ${result.reasons[cat] ?? null})`;
       }
-      await tx`
-        insert into ai_runs (build_id, stage, model, prompt_version, schema_ok)
-        values (${created.id}, 'build', ${input.model ?? null}, ${input.promptVersion ?? PROMPT_VERSION}, true)`;
+      if (extraction) {
+        await tx`
+          insert into ai_runs (build_id, user_id, stage, model, prompt_version, schema_ok)
+          values (${created.id}, ${req.user!.id}, 'build', ${model}, ${promptVersion}, true)`;
+        await tx`update ai_runs set build_id = ${created.id} where id = ${extraction.id}`;
+      }
       return created;
     });
     ok(res, { build: await loadBuild(build.id) }, 201);
@@ -1234,7 +1682,8 @@ export function registerRoutes(app: Express): void {
     const [build] = await sql`
       update builds set
         title = ${input.title ?? cur.title},
-        is_public = ${input.isPublic ?? cur.is_public}
+        is_public = ${input.isPublic ?? cur.is_public},
+        updated_at = now()
       where id = ${cur.id} returning *`;
     ok(res, { build: await loadBuild(build.id) });
   }));
@@ -1245,39 +1694,41 @@ export function registerRoutes(app: Express): void {
     ok(res, { deleted: true });
   }));
 
-  function buildParts(build: DbRow): Record<string, PartProduct> {
-    const parts: Record<string, PartProduct> = {};
-    for (const item of build.items as DbRow[]) {
-      parts[String(item.category_slug)] = {
-        id: String(item.product_id),
-        name: String(item.product_name),
-        slug: item.product_slug as string | undefined,
-        brand: (item.brand as string | null) ?? null,
-        price: Number(item.price_snapshot),
-        stock: Number(item.stock),
-        category: String(item.category_slug),
-        specs: (item.specs ?? {}) as Record<string, unknown>,
-        imageUrl: ((item.image_urls as string[] | undefined)?.[0] ?? null) as string | null,
-      };
-    }
-    return parts;
-  }
-
-  function gpuRequired(build: DbRow): boolean {
-    const intent = (build.intent ?? {}) as { primaryUse?: string | null };
-    return ["gaming", "editing", "streaming", "3d"].includes(intent.primaryUse ?? "general");
-  }
+  // Duplicate: owner can copy any of their builds; a public build can be remixed by any signed-in user.
+  app.post("/api/v1/builds/:id/duplicate", requireAuth, wrap(async (req, res) => {
+    const [src] = (await sql`select * from builds where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!src || (src.user_id !== req.user!.id && !src.is_public)) return fail(res, 404, "NOT_FOUND", "Build not found");
+    const srcItems = (await sql`
+      select category_id, product_id, price_snapshot, reason from build_items where build_id = ${src.id}`) as unknown as DbRow[];
+    if (!srcItems.length) return fail(res, 409, "EMPTY_BUILD", "This build has no parts to duplicate.");
+    const baseTitle = `${String(src.title ?? "Custom PC build")} (remix)`.slice(0, 160);
+    const slug = await uniqueBuildSlug(baseTitle);
+    const created = await sql.begin(async (tx) => {
+      const [b] = await tx`
+        insert into builds (user_id, public_slug, title, prompt_text, intent, rationale, warnings, total_price, model, prompt_version, is_public, source, pinned_product_id)
+        values (${req.user!.id}, ${slug}, ${baseTitle}, ${src.prompt_text ?? null},
+                ${src.intent ? tx.json(src.intent as never) : null}, ${src.rationale ?? null}, ${tx.json((src.warnings ?? []) as never)},
+                ${src.total_price}, ${src.model ?? null}, ${src.prompt_version ?? null}, false, ${src.source ?? "ai"}, ${src.pinned_product_id ?? null})
+        returning *`;
+      for (const item of srcItems) {
+        await tx`
+          insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
+          values (${b.id}, ${item.category_id}, ${item.product_id}, ${item.price_snapshot}, ${item.reason ?? null})`;
+      }
+      return b;
+    });
+    ok(res, { build: await loadBuild(created.id) }, 201);
+  }));
 
   app.post("/api/v1/builds/:id/swap-options", requireAuth, wrap(async (req, res) => {
-    const input = parse(z.object({ category: z.string().min(1) }), req.body);
-    if (!COMPONENT_SLUGS.includes(input.category)) {
-      return fail(res, 400, "INVALID_CATEGORY", `Category must be one of ${COMPONENT_SLUGS.join(", ")}`);
-    }
+    const input = parse(z.object({ category: componentCategoryEnum }), req.body);
     const build = await loadBuild(req.params.id);
     if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
-    const parts = buildParts(build);
+    const parts = buildParts(build) as BuildParts;
     const current = parts[input.category];
     const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
+    const budget = intent.budgetBdt ?? null;
+    const baseTotal = totalOf(parts);
     const rows = (await sql`
       select p.*, c.slug as category_slug
       from products p join categories c on c.id = p.category_id
@@ -1287,20 +1738,38 @@ export function registerRoutes(app: Express): void {
       const cand = productLike(row);
       if (current && cand.id === current.id) continue;
       const trial = { ...parts, [input.category]: cand };
-      const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: intent.budgetBdt ?? null });
+      // Physical compatibility only here; budget impact is surfaced separately so the
+      // UI can explain why a pricier swap is not selectable.
+      const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: null });
       if (check.ok) {
+        const totalAfter = baseTotal - (current?.price ?? 0) + cand.price;
         options.push({
-          product: { id: cand.id, name: cand.name, slug: cand.slug, brand: cand.brand, price: cand.price, stock: cand.stock, imageUrl: cand.imageUrl },
+          product: {
+            id: cand.id,
+            name: cand.name,
+            slug: cand.slug,
+            brand: cand.brand,
+            price: cand.price,
+            stock: cand.stock,
+            imageUrl: cand.imageUrl,
+            reason: describePart(input.category, cand),
+          },
           priceDelta: current ? cand.price - current.price : cand.price,
+          totalAfter,
+          overBudget: budget != null && totalAfter > budget,
+          overBudgetBy: budget != null && totalAfter > budget ? totalAfter - budget : 0,
+          why: describePart(input.category, cand),
         });
       }
     }
-    options.sort((a, b) => Math.abs(a.priceDelta) - Math.abs(b.priceDelta));
-    ok(res, { options: options.slice(0, 10) });
+    options.sort(
+      (a, b) => Number(a.overBudget) - Number(b.overBudget) || Math.abs(a.priceDelta) - Math.abs(b.priceDelta),
+    );
+    ok(res, { options: options.slice(0, 12), budgetBdt: budget });
   }));
 
   app.post("/api/v1/builds/:id/swap", requireAuth, wrap(async (req, res) => {
-    const input = parse(z.object({ category: z.string().min(1), productId: z.string().uuid() }), req.body);
+    const input = parse(z.object({ category: componentCategoryEnum, productId: z.string().uuid() }), req.body);
     const build = await loadBuild(req.params.id);
     if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
     const [row] = (await sql`
@@ -1311,17 +1780,22 @@ export function registerRoutes(app: Express): void {
       return fail(res, 400, "INVALID_PART", "Product is not an available part for that category");
     }
     const cand = productLike(row);
-    const parts = buildParts(build);
+    const parts = buildParts(build) as BuildParts;
     const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
     const trial = { ...parts, [input.category]: cand };
-    const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: intent.budgetBdt ?? null });
+    const totalAfter = totalOf(trial);
+    const budget = intent.budgetBdt ?? null;
+    if (budget != null && totalAfter > budget) {
+      return fail(res, 400, "RIGCHECK_FAILED", `over budget: swapping to ${cand.name} makes the build ৳${totalAfter - budget} over your ৳${budget} budget.`);
+    }
+    const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: null });
     if (!check.ok) return fail(res, 400, "RIGCHECK_FAILED", check.errors.join("; "));
     await sql.begin(async (tx) => {
       await tx`delete from build_items where build_id = ${build.id} and category_id = ${row.category_id}`;
       await tx`
         insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
-        values (${build.id}, ${row.category_id}, ${cand.id}, ${cand.price}, 'Swapped by user')`;
-      await tx`update builds set total_price = ${totalOf(trial)} where id = ${build.id}`;
+        values (${build.id}, ${row.category_id}, ${cand.id}, ${cand.price}, ${describePart(input.category, cand)})`;
+      await tx`update builds set total_price = ${totalAfter}, updated_at = now() where id = ${build.id}`;
     });
     ok(res, { build: await loadBuild(build.id) });
   }));
@@ -1330,12 +1804,21 @@ export function registerRoutes(app: Express): void {
     const build = await loadBuild(req.params.id);
     if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
     const items = build.items as DbRow[];
+    if (!items.length) return fail(res, 409, "EMPTY_BUILD", "This build has no parts to add.");
     await sql.begin(async (tx) => {
       for (const item of items) {
+        const [product] = await tx`
+          select id, name, stock, is_active, approval_status from products where id = ${item.product_id}`;
+        if (!product || !product.is_active || product.approval_status !== "approved") {
+          throw httpError(409, "PART_UNAVAILABLE", `${String(item.product_name)} is no longer available — remove it from the build and re-check.`);
+        }
+        if (Number(product.stock) <= 0) {
+          throw httpError(409, "OUT_OF_STOCK", `${String(product.name)} is out of stock.`);
+        }
         const [existing] = await tx`select quantity from cart_items where user_id = ${req.user!.id} and product_id = ${item.product_id}`;
-        const nextQty = (existing?.quantity ?? 0) + 1;
-        if (nextQty > Number(item.stock)) {
-          throw httpError(409, "INSUFFICIENT_STOCK", `Only ${item.stock} in stock for ${item.product_name}`);
+        const nextQty = Number(existing?.quantity ?? 0) + 1;
+        if (nextQty > Number(product.stock)) {
+          throw httpError(409, "INSUFFICIENT_STOCK", `Only ${product.stock} in stock for ${product.name}.`);
         }
         await tx`
           insert into cart_items (user_id, product_id, quantity)

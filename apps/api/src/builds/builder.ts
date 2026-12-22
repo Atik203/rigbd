@@ -1,6 +1,6 @@
 import type { Intent } from "@rigbd/shared";
 
-import { specList, specNum, specStr, totalOf, validateBuild, type BuildParts, type PartProduct } from "./rigcheck";
+import { isInternalStorage, specList, specNum, specStr, totalOf, validateBuild, type BuildParts, type PartProduct } from "./rigcheck";
 
 /**
  * Deterministic PC builder (beam search over budget-share-scored pools).
@@ -323,6 +323,8 @@ export function buildPC(catalog: PartProduct[], intent: Intent): BuildResult {
   }
   const pools: Record<string, PartProduct[]> = {};
   for (const cat of COMPONENT_CATS) pools[cat] = [...(byCat[cat] ?? [])];
+  // External/portable USB drives are catalog products but never builder storage.
+  pools["storage"] = (pools["storage"] ?? []).filter(isInternalStorage);
 
   const warnings: string[] = [];
   const use = intent.primaryUse ?? "general";
