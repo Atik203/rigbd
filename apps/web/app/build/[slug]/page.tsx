@@ -21,6 +21,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { apiServer, type BuildView } from "@/lib/api";
 import { SLOT_KEYS } from "@/lib/builder";
 import { formatBDT } from "@/lib/format";
+import { breadcrumbNode, graphJsonLd, jsonLdString, openGraphFor, twitterFor } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 const getBuild = cache(async (slug: string): Promise<BuildView | null> => {
@@ -60,14 +61,18 @@ function formatDate(iso: string): string {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const build = await getBuild(slug);
-  if (!build) return { title: "Shared build not found" };
+  if (!build) return { title: "Shared build not found", robots: { index: false, follow: false } };
   const title = buildTitle(build);
   const description = `${build.items.length} parts · ${formatBDT(build.total_price)} · RigCheck-verified custom PC build on RigBd.`;
+  const path = `/build/${slug}`;
+  const indexable = build.is_public;
   return {
     title,
     description,
-    openGraph: { title: `${title} — RigBd`, description, type: "website" },
-    twitter: { card: "summary_large_image", title, description },
+    alternates: indexable ? { canonical: path } : undefined,
+    robots: indexable ? { index: true, follow: true } : { index: false, follow: false },
+    openGraph: openGraphFor({ title: `${title} — RigBd`, description, path }),
+    twitter: twitterFor({ title: `${title} — RigBd`, description }),
   };
 }
 
@@ -100,6 +105,20 @@ export default async function PublicBuildPage({ params }: { params: Promise<{ sl
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: jsonLdString(
+            graphJsonLd([
+              breadcrumbNode([
+                { name: "Home", path: "/" },
+                { name: "PC Builder", path: "/pc-builder" },
+                { name: buildTitle(b), path: `/build/${b.public_slug ?? slug}` },
+              ]),
+            ]),
+          ),
+        }}
+      />
       <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
         <Link href="/" className="hover:underline">
           Home

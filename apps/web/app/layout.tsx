@@ -6,6 +6,7 @@ import { HideOnAdmin } from "@/components/site-chrome-visibility";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { Toaster } from "@/components/ui/toaster";
+import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, OG_IMAGE, SITE_LOCALE, SITE_NAME, SITE_URL } from "@/lib/seo";
 
 import "./globals.css";
 
@@ -33,13 +34,56 @@ const rajdhani = Rajdhani({
   display: "swap",
 });
 
+const siteVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "RigBd — Tech Shop & Custom PC Builder",
+    default: DEFAULT_TITLE,
     template: "%s — RigBd",
   },
-  description:
-    "Tech shop for components, laptops, monitors and gadgets in Bangladesh, with a RigCheck-verified PC Build Advisor.",
+  description: DEFAULT_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    "RigBd",
+    "tech shop Bangladesh",
+    "PC builder Bangladesh",
+    "custom PC builder",
+    "computer components Dhaka",
+    "gaming PC Bangladesh",
+    "GPU price in Bangladesh",
+    "AI Build Advisor",
+    "RigCheck",
+    "Cash on Delivery",
+    "laptops Bangladesh",
+    "monitors Bangladesh",
+  ],
+  authors: [{ name: "Atikur Rahaman", url: "https://github.com/Atik203" }],
+  creator: "Atikur Rahaman",
+  publisher: SITE_NAME,
+  category: "shopping",
+  openGraph: {
+    type: "website",
+    locale: SITE_LOCALE,
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [{ url: OG_IMAGE.url, width: OG_IMAGE.width, height: OG_IMAGE.height, alt: OG_IMAGE.alt }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [OG_IMAGE.url],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
+  ...(siteVerification ? { verification: { google: siteVerification } } : {}),
+  formatDetection: { telephone: false, email: false, address: false },
 };
 
 export const viewport: Viewport = {

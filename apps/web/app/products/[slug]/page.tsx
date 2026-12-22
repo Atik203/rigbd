@@ -32,9 +32,20 @@ import { getOffer } from "@/lib/offers";
 import { buildBenchModel, buildBenchSteps } from "@/lib/pdp/bench-model";
 import { buildGenericHighlights, buildHighlights } from "@/lib/pdp/highlights";
 import { DEFAULT_STORY_CONFIG, PDP_STORY_CONFIG, buildSpecGroups, keySpecsFor } from "@/lib/pdp/specs";
+import {
+  ORGANIZATION_ID,
+  SITE_NAME,
+  SITE_URL,
+  absoluteImageUrl,
+  absoluteUrl,
+  breadcrumbNode,
+  graphJsonLd,
+  jsonLdString,
+  openGraphFor,
+  twitterFor,
+} from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
-const SITE_URL = "https://rigbd-web.vercel.app";
 const COMPONENT_SLUGS = new Set(["processor", "motherboard", "ram", "graphics-card", "storage", "psu", "case", "cooler"]);
 
 function hasSpecValue(value: unknown): boolean {
@@ -70,12 +81,28 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   try {
     const { product } = await apiServer<ProductDetailResult>(`/api/v1/products/${slug}`);
+    const path = `/products/${product.slug}`;
+    const price = Number(product.price);
+    const baseDescription =
+      product.description?.trim() || `${product.name} — specifications, availability and reviews at RigBd.`;
+    const priceLabel = `৳${price.toLocaleString("en-IN")}${product.stock > 0 ? " · in stock" : ""}`;
+    const description = `${baseDescription.slice(0, 118)} — ${priceLabel}, Cash on Delivery across Bangladesh.`.slice(0, 160);
+    const image = product.image_urls?.find((url) => /^https?:\/\//i.test(url)) ?? null;
     return {
       title: product.name,
-      description: product.description?.slice(0, 160) ?? `${product.name} — specifications, availability and reviews at RigBd.`,
+      description,
+      keywords: [product.name, product.brand ?? "", product.category_name, "price in Bangladesh", "RigBd"].filter(Boolean),
+      alternates: { canonical: path },
+      openGraph: openGraphFor({
+        title: `${product.name} — RigBd`,
+        description,
+        path,
+        image: image ? absoluteImageUrl(image) : null,
+      }),
+      twitter: twitterFor({ title: `${product.name} — RigBd`, description, image: image ? absoluteImageUrl(image) : null }),
     };
   } catch {
-    return { title: "Product not found" };
+    return { title: "Product not found", robots: { index: false, follow: true } };
   }
 }
 
@@ -124,20 +151,25 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     ...(related.length > 0 ? [{ id: "similar", label: "Similar" }] : []),
   ];
 
-  const jsonLd = {
-    "@context": "https://schema.org",
+  const productPath = `/products/${product.slug}`;
+  const productNode = {
     "@type": "Product",
+    "@id": `${absoluteUrl(productPath)}#product`,
     name: product.name,
-    image: product.image_urls ?? [],
+    image: (product.image_urls ?? []).filter(Boolean).map((url) => absoluteImageUrl(url)),
     description: product.description ?? undefined,
-    brand: { "@type": "Brand", name: product.brand ?? "Unbranded" },
+    sku: product.id,
     category: categoryName,
+    url: absoluteUrl(productPath),
+    brand: { "@type": "Brand", name: product.brand ?? "Unbranded" },
     offers: {
       "@type": "Offer",
       priceCurrency: "BDT",
       price: Number(product.price),
       availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      url: `${SITE_URL}/products/${product.slug}`,
+      itemCondition: "https://schema.org/NewCondition",
+      url: absoluteUrl(productPath),
+      seller: { "@id": ORGANIZATION_ID, "@type": "Organization", name: SITE_NAME, url: SITE_URL },
     },
     ...(product.rating_count > 0
       ? {
@@ -149,10 +181,17 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         }
       : {}),
   };
+  const breadcrumb = breadcrumbNode([
+    { name: "Home", path: "/" },
+    { name: "Catalog", path: "/catalog" },
+    { name: meta.label, path: `/catalog?category=${categorySlug}` },
+    { name: product.name, path: productPath },
+  ]);
+  const jsonLd = graphJsonLd([productNode, breadcrumb]);
 
   return (
     <main className="pb-24 lg:pb-8">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
 
       <div className="container-page pt-4 sm:pt-6">
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

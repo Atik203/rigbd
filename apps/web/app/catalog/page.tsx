@@ -24,16 +24,40 @@ import {
 } from "@/lib/catalog-filters";
 import { NAV_GROUPS, buildNavGroups, categoryMeta } from "@/lib/catalog";
 import { formatBDT } from "@/lib/format";
-
-export const metadata: Metadata = {
-  title: "Catalog",
-  description:
-    "Browse 1,655 components, laptops, monitors and gaming gear at RigBd — filter by department, brand, category specs, price and availability.",
-};
+import { breadcrumbNode, graphJsonLd, jsonLdString, openGraphFor, twitterFor } from "@/lib/seo";
 
 type Search = Record<string, string | string[] | undefined>;
 
 const SORT_VALUES = ["featured", "rating", "price-asc", "price-desc", "newest", "discount"];
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Search> }): Promise<Metadata> {
+  const params = await searchParams;
+  const categoryParam = first(params.category).trim();
+  const query = first(params.q).trim();
+  let active: { slug: string; label: string } | null = null;
+  if (categoryParam) {
+    try {
+      const { categories } = await apiServer<{ categories: Category[] }>("/api/v1/categories");
+      const match = categories.find((c) => c.slug === categoryParam || c.id === categoryParam);
+      if (match) active = { slug: match.slug, label: categoryMeta(match.slug, match.name).label };
+    } catch {
+      active = null;
+    }
+  }
+  const baseTitle = active ? `${active.label} — Specs & Prices in Bangladesh` : "Catalog — PC Parts, Laptops & Gaming Gear";
+  const title = query ? `${baseTitle}: “${query.slice(0, 36)}”` : baseTitle;
+  const description = active
+    ? `Shop ${active.label} at RigBd — compare specs, brands and prices with live filters. Cash on Delivery or card; delivery across Bangladesh (Dhaka ৳80, outside ৳130).`
+    : "Browse 1,655 components, laptops, monitors and gaming gear at RigBd. Filter by department, brand, socket, memory type, capacity, refresh rate and more — Cash on Delivery available.";
+  const path = active ? `/catalog?category=${active.slug}` : "/catalog";
+  return {
+    title,
+    description,
+    alternates: { canonical: path },
+    openGraph: openGraphFor({ title: `${title} — RigBd`, description, path }),
+    twitter: twitterFor({ title: `${title} — RigBd`, description }),
+  };
+}
 
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -200,6 +224,20 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
 
   return (
     <main>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: jsonLdString(
+            graphJsonLd([
+              breadcrumbNode([
+                { name: "Home", path: "/" },
+                { name: "Catalog", path: "/catalog" },
+                ...(meta && clean.category ? [{ name: meta.label, path: `/catalog?category=${clean.category}` }] : []),
+              ]),
+            ]),
+          ),
+        }}
+      />
       {/* Department masthead */}
       <section className="relative overflow-hidden border-b border-border bg-surface-1">
         <BoardTraces className="pointer-events-none absolute -right-16 top-1/2 hidden h-[150%] w-[46%] -translate-y-1/2 text-trace opacity-50 lg:block" />

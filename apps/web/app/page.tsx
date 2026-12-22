@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, CreditCard, ShieldCheck, Store, Truck } from "lucide-react";
@@ -21,7 +22,37 @@ import {
   type ProductsResult,
 } from "@/lib/api";
 import { categoryMeta } from "@/lib/catalog";
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+  OG_IMAGE,
+  graphJsonLd,
+  jsonLdString,
+  organizationNode,
+  websiteNode,
+} from "@/lib/seo";
 import { cn } from "@/lib/utils";
+
+export const metadata: Metadata = {
+  title: { absolute: DEFAULT_TITLE },
+  description: DEFAULT_DESCRIPTION,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    siteName: "RigBd",
+    url: "/",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [{ url: OG_IMAGE.url, width: OG_IMAGE.width, height: OG_IMAGE.height, alt: OG_IMAGE.alt }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: DEFAULT_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    images: [OG_IMAGE.url],
+  },
+};
 
 const VALUE_ITEMS = [
   { icon: Truck, title: "Delivery across Bangladesh", note: "Inside Dhaka ৳80 · Outside Dhaka ৳130" },
@@ -128,6 +159,10 @@ export default async function HomePage() {
 
   return (
     <main>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdString(graphJsonLd([organizationNode(), websiteNode()])) }}
+      />
       <HomeHero banners={heroBanners} counts={counts} visual={<HeroBoardStage />} />
 
       {/* Value strip — overlaps the hero band bottom edge */}
