@@ -23,7 +23,9 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      router.push("/catalog");
+      const nextParam = new URLSearchParams(window.location.search).get("next");
+      const target = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/catalog";
+      router.push(target);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
