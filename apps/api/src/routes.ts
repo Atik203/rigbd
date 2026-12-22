@@ -45,6 +45,20 @@ import {
   type PartProduct,
 } from "./builds/rigcheck";
 import { getJwtSecret } from "./env";
+import {
+  buildGoogleAuthUrl,
+  createOAuthNonce,
+  exchangeGoogleCode,
+  fetchGoogleProfile,
+  GOOGLE_STATE_COOKIE,
+  googleOAuthConfigured,
+  googleRedirectUri,
+  googleWebOrigin,
+  sanitizeNextPath,
+  signOAuthState,
+  verifyOAuthState,
+  type GoogleProfile,
+} from "./google-oauth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbRow = Record<string, any>;
@@ -134,12 +148,144 @@ export function registerRoutes(app: Express): void {
   app.post("/api/v1/auth/login", wrap(async (req, res) => {
     const input = parse(loginSchema, req.body);
     const [user] = await sql`select * from users where email = ${input.email}`;
-    if (!user || !user.is_active || !(await verifyPassword(input.password, user.password_hash))) {
-      return fail(res, 401, "INVALID_CREDENTIALS", "Invalid email or password");
+    if (!user || !user.is_active || !user.password_hash || !(await verifyPassword(input.password, user.password_hash))) {
+      return fail(res, 401, "INVALID_CREDENTIALS", "Invalid email or password. If you signed up with Google, use Continue with Google.");
     }
     const pub = { id: user.id, name: user.name, email: user.email, role: user.role };
     setAuthCookie(res, signToken(pub as never));
     ok(res, { user: pub });
+  }));
+
+  // ---- Google OAuth 2.0 (Authorization Code flow) ----
+  // Both routes are reached through the web origin's /api/* rewrite, so the
+  // state cookie and the httpOnly session cookie live on the web origin.
+  function oauthLoginRedirect(res: Response, errorCode?: string): void {
+    const target = new URL(`${googleWebOrigin()}/login`);
+    if (errorCode) target.searchParams.set("error", errorCode);
+    res.redirect(302, target.toString());
+  }
+
+  function readRequestCookie(req: Request, name: string): string | null {
+    const raw = req.headers.cookie;
+    if (!raw) return null;
+    for (const part of raw.split(";")) {
+      const [k, ...v] = part.trim().split("=");
+      if (k === name) {
+        try {
+          return decodeURIComponent(v.join("="));
+        } catch {
+          return v.join("=");
+        }
+      }
+    }
+    return null;
+  }
+
+  app.get("/api/v1/auth/google/start", wrap(async (req, res) => {
+    if (!googleOAuthConfigured()) return oauthLoginRedirect(res, "google_unavailable");
+    const clientId = process.env.GOOGLE_CLIENT_ID!;
+    const next = sanitizeNextPath(typeof req.query.next === "string" ? req.query.next : undefined);
+    const nonce = createOAuthNonce();
+    const state = signOAuthState({ nonce, next });
+    res.cookie(GOOGLE_STATE_COOKIE, nonce, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/api/v1/auth/google",
+      maxAge: 10 * 60 * 1000,
+    });
+    res.redirect(
+      302,
+      buildGoogleAuthUrl({
+        state,
+        redirectUri: googleRedirectUri(),
+        clientId,
+        loginHint: typeof req.query.login_hint === "string" ? req.query.login_hint.slice(0, 120) : undefined,
+      }),
+    );
+  }));
+
+  app.get("/api/v1/auth/google/callback", wrap(async (req, res) => {
+    res.clearCookie(GOOGLE_STATE_COOKIE, { path: "/api/v1/auth/google" });
+    const providerError = typeof req.query.error === "string" ? req.query.error : null;
+    if (providerError) {
+      return oauthLoginRedirect(res, providerError === "access_denied" ? "google_denied" : "google_failed");
+    }
+    if (!googleOAuthConfigured()) return oauthLoginRedirect(res, "google_unavailable");
+    const clientId = process.env.GOOGLE_CLIENT_ID!;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET!;
+
+    const state = verifyOAuthState(req.query.state);
+    const cookieNonce = readRequestCookie(req, GOOGLE_STATE_COOKIE);
+    if (!state || !cookieNonce || cookieNonce !== state.nonce) {
+      return oauthLoginRedirect(res, "google_state");
+    }
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    if (!code) return oauthLoginRedirect(res, "google_failed");
+
+    let profile: GoogleProfile;
+    try {
+      const { accessToken } = await exchangeGoogleCode({ code, redirectUri: googleRedirectUri(), clientId, clientSecret });
+      profile = await fetchGoogleProfile(accessToken);
+    } catch (err) {
+      console.error("[oauth/google] token exchange failed:", (err as Error).message.slice(0, 200));
+      return oauthLoginRedirect(res, "google_exchange");
+    }
+    if (!profile.emailVerified) return oauthLoginRedirect(res, "google_unverified");
+
+    try {
+      let user: DbRow | undefined;
+      const [byGoogle] = (await sql`select * from users where google_id = ${profile.sub}`) as unknown as DbRow[];
+      if (byGoogle) user = byGoogle;
+
+      if (!user) {
+        const [byEmail] = (await sql`select * from users where lower(email) = ${profile.email}`) as unknown as DbRow[];
+        if (byEmail) {
+          // Never silently take over an account already linked to a different Google identity.
+          if (byEmail.google_id && byEmail.google_id !== profile.sub) return oauthLoginRedirect(res, "google_conflict");
+          const [linked] = (await sql`
+            update users set
+              google_id = ${profile.sub},
+              avatar_url = coalesce(avatar_url, ${profile.picture}),
+              updated_at = now()
+            where id = ${byEmail.id}
+            returning *`) as unknown as DbRow[];
+          user = linked;
+        } else {
+          const displayName = profile.name ?? profile.email.split("@")[0].slice(0, 120);
+          const [created] = (await sql`
+            insert into users (name, email, password_hash, role, google_id, avatar_url)
+            values (${displayName}, ${profile.email}, null, 'customer', ${profile.sub}, ${profile.picture})
+            on conflict (email) do nothing
+            returning *`) as unknown as DbRow[];
+          if (created) {
+            user = created;
+          } else {
+            // Concurrent registration with the same email — re-read and link safely.
+            const [existing] = (await sql`select * from users where lower(email) = ${profile.email}`) as unknown as DbRow[];
+            if (!existing || (existing.google_id && existing.google_id !== profile.sub)) return oauthLoginRedirect(res, "google_conflict");
+            const [linked] = (await sql`
+              update users set
+                google_id = coalesce(google_id, ${profile.sub}),
+                avatar_url = coalesce(avatar_url, ${profile.picture}),
+                updated_at = now()
+              where id = ${existing.id}
+              returning *`) as unknown as DbRow[];
+            user = linked;
+          }
+        }
+      }
+
+      if (!user) return oauthLoginRedirect(res, "google_failed");
+      if (user.is_active !== true) return oauthLoginRedirect(res, "google_disabled");
+
+      const pub = { id: user.id, name: user.name, email: user.email, role: user.role };
+      setAuthCookie(res, signToken(pub as never));
+      res.redirect(302, `${googleWebOrigin()}${state.next}`);
+    } catch (err) {
+      console.error("[oauth/google] account error:", (err as Error).message.slice(0, 200));
+      return oauthLoginRedirect(res, "google_failed");
+    }
   }));
 
   app.post("/api/v1/auth/logout", wrap(async (_req, res) => {
