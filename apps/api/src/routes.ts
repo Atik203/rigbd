@@ -15,12 +15,21 @@ import { z } from "zod";
 
 import { AUTH_COOKIE, type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
 import { getDb } from "./db";
-import { confirmOrderPaid, createPaymentIntent, paymentMode, syncStripePayment } from "./payments";
+import {
+  cancelStripePaymentIntent,
+  confirmOrderPaid,
+  createPaymentIntent,
+  paymentMode,
+  refundStripePayment,
+  resumeOrCreatePaymentIntent,
+  syncStripePayment,
+} from "./payments";
 import { randomUUID } from "node:crypto";
 
 import jwt from "jsonwebtoken";
 
 import { getIntentProvider, PROMPT_VERSION } from "./ai/provider";
+import { buildInvoicePdf } from "./invoice";
 import { buildPC } from "./builds/builder";
 import { totalOf, validateBuild, type PartProduct } from "./builds/rigcheck";
 import { getJwtSecret } from "./env";
@@ -651,10 +660,11 @@ export function registerRoutes(app: Express): void {
       where ci.user_id = ${userId} and p.is_active = true and p.approval_status = 'approved'
       order by ci.created_at asc`) as unknown as DbRow[];
     const subtotal = items.reduce((sum, row) => sum + Number(row.price) * Number(row.quantity ?? 0), 0);
-    // Single-vendor delivery: flat ৳60 below ৳50,000, free at or above it.
+    // Zone-based delivery: Inside Dhaka ৳80, Outside Dhaka ৳130.
     const sellersCount = items.length ? 1 : 0;
-    const deliveryFee = subtotal === 0 || subtotal >= 50000 ? 0 : 60;
-    return { items, subtotal, deliveryFee, total: subtotal + deliveryFee, sellersCount };
+    const deliveryZones = { insideDhaka: 80, outsideDhaka: 130 };
+    const deliveryFee = subtotal === 0 ? 0 : deliveryZones.insideDhaka;
+    return { items, subtotal, deliveryFee, total: subtotal + deliveryFee, sellersCount, deliveryZones };
   }
 
   app.get("/api/v1/cart", requireAuth, wrap(async (req, res) => {
@@ -708,21 +718,36 @@ export function registerRoutes(app: Express): void {
       addressId: z.string().uuid().optional(),
       shippingAddress: addressSchema.optional(),
       saveAddress: z.boolean().optional(),
+      paymentMethod: z.enum(["online", "cod"]).optional(),
+      deliveryZone: z.enum(["inside_dhaka", "outside_dhaka"]).optional(),
     })
     .refine((v) => v.addressId || v.shippingAddress, { message: "addressId or shippingAddress is required" });
 
+  const DELIVERY_FEE = { inside_dhaka: 80, outside_dhaka: 130 } as const;
+
+  /** Infer the delivery zone from a Bengali address when the buyer did not pick one. */
+  function inferDeliveryZone(address: Record<string, unknown>): "inside_dhaka" | "outside_dhaka" {
+    const hay = `${String(address.district ?? "")} ${String(address.city ?? "")}`.toLowerCase();
+    return hay.includes("dhaka") ? "inside_dhaka" : "outside_dhaka";
+  }
+
   app.post("/api/v1/checkout", requireAuth, wrap(async (req, res) => {
     const input = parse(checkoutSchema, req.body);
-    let shipping: unknown;
+    let shipping: Record<string, unknown>;
     if (input.addressId) {
       const [addr] = await sql`select * from addresses where id = ${input.addressId} and user_id = ${req.user!.id}`;
       if (!addr) return fail(res, 404, "NOT_FOUND", "Address not found");
-      shipping = addr;
+      shipping = addr as Record<string, unknown>;
     } else {
-      shipping = input.shippingAddress;
+      shipping = input.shippingAddress as Record<string, unknown>;
     }
+    const deliveryZone = input.deliveryZone ?? inferDeliveryZone(shipping);
+    const deliveryFee = DELIVERY_FEE[deliveryZone];
+    const paymentMethod = input.paymentMethod ?? "online";
     const cart = await cartFor(req.user!.id);
     if (!cart.items.length) return fail(res, 400, "EMPTY_CART", "Your cart is empty");
+    const subtotal = Number(cart.subtotal);
+    const total = subtotal + deliveryFee;
     for (const item of cart.items as Array<{ quantity: number; stock: number; name: string }>) {
       if (item.quantity > item.stock) {
         return fail(res, 409, "INSUFFICIENT_STOCK", `Only ${item.stock} in stock for ${item.name}`);
@@ -748,8 +773,10 @@ export function registerRoutes(app: Express): void {
         if (!upd) throw httpError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${item.name}`);
       }
       const [created] = await tx`
-        insert into orders (order_number, user_id, shipping_address, subtotal, delivery_fee, total, payment_status)
-        values (${orderNumber}, ${req.user!.id}, ${tx.json(shipping as never)}, ${cart.subtotal}, ${cart.deliveryFee}, ${cart.total}, 'unpaid')
+        insert into orders (order_number, user_id, shipping_address, subtotal, delivery_fee, total, payment_status,
+                            delivery_zone, payment_method, payment_provider)
+        values (${orderNumber}, ${req.user!.id}, ${tx.json(shipping as never)}, ${subtotal}, ${deliveryFee}, ${total}, 'unpaid',
+                ${deliveryZone}, ${paymentMethod}, ${paymentMethod === "cod" ? "cod" : null})
         returning *`;
       for (const [sellerId, gItems] of groups) {
         const [sub] = await tx`
@@ -771,9 +798,13 @@ export function registerRoutes(app: Express): void {
       }
       return created;
     });
+    // Cash on Delivery: no payment gateway step; the order is paid when delivered.
+    if (paymentMethod === "cod") {
+      return ok(res, { order: await loadOrder(order.id), payment: null }, 201);
+    }
     let payment;
     try {
-      payment = await createPaymentIntent({ id: order.id, orderNumber, total: Number(cart.total) });
+      payment = await createPaymentIntent({ id: order.id, orderNumber, total });
     } catch (err) {
       return fail(res, 502, "PAYMENT_FAILED", `Order ${orderNumber} created (${order.id}) but payment could not be initiated: ${(err as Error).message}`);
     }
@@ -786,6 +817,9 @@ export function registerRoutes(app: Express): void {
     const [order] = await sql`select * from orders where id = ${input.orderId}`;
     if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    if (order.payment_provider === "cod") {
+      return fail(res, 409, "COD_ORDER", "Cash on Delivery orders are paid when delivered, not online.");
     }
     const paid = await confirmOrderPaid(order.id);
     if (!paid) return fail(res, 409, "NOT_PAYABLE", "Order cannot be marked paid in its current state");
@@ -815,14 +849,71 @@ export function registerRoutes(app: Express): void {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     if (order.payment_status === "unpaid" && order.payment_provider === "stripe") {
-      await syncStripePayment({
-        id: String(order.id),
-        payment_ref: (order.payment_ref as string | null) ?? null,
-        total: Number(order.total),
-        payment_status: String(order.payment_status),
-      });
+      const [active] = (await sql`
+        select 1 as ok from sub_orders where order_id = ${order.id} and status <> 'cancelled' limit 1`) as unknown as DbRow[];
+      if (active) {
+        await syncStripePayment({
+          id: String(order.id),
+          payment_ref: (order.payment_ref as string | null) ?? null,
+          total: Number(order.total),
+          payment_status: String(order.payment_status),
+        });
+      }
     }
     ok(res, { order: await loadOrder(order.id) });
+  }));
+
+  // Retry / complete payment for an unpaid online order (from the order page).
+  app.post("/api/v1/orders/:id/pay", requireAuth, wrap(async (req, res) => {
+    const [order] = (await sql`
+      select id, user_id, order_number, total, payment_status, payment_provider, payment_method, payment_ref
+      from orders where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
+      return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    if (order.payment_status === "paid") {
+      return ok(res, { order: await loadOrder(order.id), payment: null });
+    }
+    if (order.payment_method === "cod" || order.payment_provider === "cod") {
+      return fail(res, 409, "COD_ORDER", "Cash on Delivery orders are paid when your order arrives.");
+    }
+    if (order.payment_status !== "unpaid") {
+      return fail(res, 409, "NOT_PAYABLE", "This order can no longer be paid online.");
+    }
+    const [active] = (await sql`
+      select 1 as ok from sub_orders where order_id = ${order.id} and status <> 'cancelled' limit 1`) as unknown as DbRow[];
+    if (!active) return fail(res, 409, "ORDER_CANCELLED", "This order was cancelled and can no longer be paid.");
+    const result = await resumeOrCreatePaymentIntent({
+      id: String(order.id),
+      orderNumber: String(order.order_number),
+      total: Number(order.total),
+      payment_ref: (order.payment_ref as string | null) ?? null,
+    });
+    ok(res, {
+      order: await loadOrder(order.id),
+      payment: result.alreadyPaid
+        ? null
+        : {
+            provider: result.provider,
+            paymentIntentId: result.paymentIntentId,
+            clientSecret: result.clientSecret,
+            publishableKey: result.publishableKey,
+          },
+    });
+  }));
+
+  app.get("/api/v1/orders/:id/invoice", requireAuth, wrap(async (req, res) => {
+    const order = await loadOrder(req.params.id);
+    if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
+      return fail(res, 404, "NOT_FOUND", "Order not found");
+    }
+    const [buyer] = (await sql`select name, email, phone from users where id = ${order.user_id}`) as unknown as DbRow[];
+    const pdf = await buildInvoicePdf(order as never, (buyer ?? {}) as never);
+    const safeNumber = String(order.order_number).replace(/[^A-Za-z0-9_-]/g, "");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="RigBd-${safeNumber}.pdf"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.status(200).send(Buffer.from(pdf));
   }));
 
   app.post("/api/v1/orders/:id/cancel", requireAuth, wrap(async (req, res) => {
@@ -833,6 +924,14 @@ export function registerRoutes(app: Express): void {
     const subs = existing.sub_orders as DbRow[];
     if (!subs.every((s) => ["placed", "confirmed"].includes(String(s.status)))) {
       return fail(res, 409, "TOO_LATE_TO_CANCEL", "Orders already packed/shipped cannot be cancelled");
+    }
+    // Refund a paid Stripe order before cancelling; abort if Stripe rejects it.
+    if (existing.payment_status === "paid" && existing.payment_provider === "stripe") {
+      try {
+        await refundStripePayment((existing.payment_ref as string | null) ?? null);
+      } catch (err) {
+        return fail(res, 502, "REFUND_FAILED", `Could not refund the payment: ${(err as Error).message}`);
+      }
     }
     await sql.begin(async (tx) => {
       for (const sub of subs) {
@@ -847,6 +946,10 @@ export function registerRoutes(app: Express): void {
         update orders set payment_status = case when payment_status = 'paid' then 'refunded' else payment_status end
         where id = ${existing.id}`;
     });
+    // Make sure an unpaid online order cannot be charged after cancellation.
+    if (existing.payment_status === "unpaid" && existing.payment_provider === "stripe") {
+      await cancelStripePaymentIntent((existing.payment_ref as string | null) ?? null);
+    }
     ok(res, { order: await loadOrder(existing.id) });
   }));
 
@@ -864,7 +967,9 @@ export function registerRoutes(app: Express): void {
   app.get("/api/v1/admin/fulfilment", requireRole("admin", "manager", "staff"), wrap(async (_req, res) => {
     const subs = (await sql`
       select so.*, o.order_number, o.user_id as buyer_id, o.payment_status as order_payment_status,
-             o.total as order_total, o.created_at as order_created_at, o.shipping_address,
+             o.payment_provider as order_payment_provider, o.payment_method as order_payment_method,
+             o.total as order_total, o.subtotal as order_subtotal, o.delivery_fee as order_delivery_fee,
+             o.delivery_zone as order_delivery_zone, o.created_at as order_created_at, o.shipping_address,
              u.email as buyer_email, u.name as buyer_name, u.phone as buyer_phone
       from sub_orders so
       join orders o on o.id = so.order_id
@@ -886,13 +991,24 @@ export function registerRoutes(app: Express): void {
       }),
       req.body,
     );
-    const [cur] = (await sql`select * from sub_orders where id = ${req.params.id}`) as unknown as DbRow[];
+    const [cur] = (await sql`
+      select so.*, o.payment_status as order_payment_status, o.payment_provider as order_payment_provider
+      from sub_orders so join orders o on o.id = so.order_id
+      where so.id = ${req.params.id}`) as unknown as DbRow[];
     if (!cur) return fail(res, 404, "NOT_FOUND", "Fulfilment record not found");
     if (input.status !== cur.status) {
       const allowed = SUB_ORDER_FLOW[String(cur.status)] ?? [];
       if (!allowed.includes(input.status)) {
         return fail(res, 400, "INVALID_TRANSITION", `Cannot move ${cur.status} → ${input.status}`);
       }
+    }
+    if (
+      input.status === "confirmed" &&
+      cur.status === "placed" &&
+      cur.order_payment_provider !== "cod" &&
+      cur.order_payment_status !== "paid"
+    ) {
+      return fail(res, 409, "PAYMENT_PENDING", "This online order has not been paid yet — wait for payment before confirming.");
     }
     const nextTracking = input.trackingCode !== undefined ? input.trackingCode : (cur.tracking_code as string | null);
     if (input.status === "shipped" && !String(nextTracking ?? "").trim()) {
@@ -916,6 +1032,32 @@ export function registerRoutes(app: Express): void {
       }
       return updated;
     });
+    // If every shipment is now cancelled, close the open Stripe intent so an
+    // unpaid online order cannot be charged later.
+    if (input.status === "cancelled" && cur.status !== "cancelled") {
+      const [remainingActive] = (await sql`
+        select count(*)::int as total from sub_orders
+        where order_id = ${cur.order_id} and status <> 'cancelled'`) as unknown as Array<{ total: number }>;
+      if (Number(remainingActive?.total ?? 0) === 0) {
+        const [ord] = (await sql`
+          select payment_status, payment_provider, payment_ref from orders where id = ${cur.order_id}`) as unknown as DbRow[];
+        if (ord && ord.payment_status === "unpaid" && ord.payment_provider === "stripe") {
+          await cancelStripePaymentIntent((ord.payment_ref as string | null) ?? null);
+        }
+      }
+    }
+    // Cash on Delivery: collect on delivery — mark the order paid when every
+    // active shipment for the order has been delivered (or cancelled).
+    if (input.status === "delivered" && cur.order_payment_provider === "cod" && cur.order_payment_status !== "paid") {
+      const [remaining] = (await sql`
+        select count(*)::int as total from sub_orders
+        where order_id = ${cur.order_id} and status not in ('delivered', 'cancelled')`) as unknown as Array<{ total: number }>;
+      if (Number(remaining?.total ?? 0) === 0) {
+        await sql`
+          update orders set payment_status = 'paid', paid_at = now()
+          where id = ${cur.order_id} and payment_status = 'unpaid'`;
+      }
+    }
     ok(res, { sub_order: sub });
   }));
 
