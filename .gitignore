@@ -1,8 +1,6 @@
 node_modules/
 dist/
 .next/
-.env
-.env.local
 .env.*.local
 !.env.example
 *.log
@@ -18,10 +16,10 @@ research/raw/*
 .vercel/
 
 .vercel
-.env*
 
 # Python research scripts
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+config.bat

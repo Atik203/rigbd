@@ -61,6 +61,7 @@ relevant local/production checks; report exact numbers and any failures.
 | 2026-12-23 | Follow-up after launch review: point product social cards at the branded OG cover instead of hotlinked product photos (unreliable third-party hosts), and resolve the Dependabot advisories in dev tooling rather than deferring them — upgrade Vitest to the patched line, re-run unit tests and CI, and note the change in the changelog. | `openGraph`/`twitter` on product pages now use `/og-cover.jpg` (verified in production); Vitest `3.2.7 → 5.1.2` clears all 6 open Dependabot alerts (2 critical) — `dependabot alerts open: 0`, 46/46 tests pass on Vitest 5, CI green on `production` and `main`. |
 | 2026-12-25 | Audit every repository markdown document against the live build; correct anything stale (test counts, OAuth status, roadmap P0 items, blueprint scorecard, AGENTS state/repo map, CONTRIBUTING/SECURITY notes) and add an **Enhanced prompt library** to `docs/PROMPTS.md` that rewrites the owner's short project asks as expert-level reusable prompts with outcomes; then verify the docs are consistent and push. | README, ROADMAP, `docs/PROJECT_BLUEPRINT.md`, AGENTS, CONTRIBUTING, SECURITY, CHANGELOG and `docs/PROMPTS.md` synced; broken prompt-log table fixed; expert-refine workflow + 13-prompt library added; `pnpm typecheck`, lint, 46 tests and build pass; committed and pushed to `production` + `main`. |
 | 2026-12-25 | Cut `rigbd-api` serverless invocations: audit why the project is at ~57k/100k Hobby invocations, add a Next Data Cache helper (`apiServerCached`) for public SSR reads, add a lightweight `GET /api/v1/products/sitemap` index so `/sitemap.xml` becomes prerendered hourly ISR instead of 18 API calls per request, send `Cache-Control: public, s-maxage, stale-while-revalidate` on public API GETs, keep auth/404 responses uncached, verify locally, document and deploy. | `○ /sitemap.xml 1h` in build with 1,679 URLs (1,655 products + 20 departments + 4 static); `/products/sitemap` 1,655 unique rows; API stopped after warm → home/catalog/PDP/sitemap still 200 from Data Cache; public routes carry `Cache-Control`, `/cart` 401 + missing product 404 do not; 46/46 tests, typecheck/lint/build pass; deployed and production-verified. |
+| 2026-12-25 | Rewrite and upgrade the documentation set as a senior engineer: create `docs/ARCHITECTURE.md`, `docs/DEMO_SCRIPT.md`, `docs/DATA_SOURCES.md`; rebuild `ROADMAP.md`, `docs/PROJECT_BLUEPRINT.md` and `AGENTS.md` to be concise, accurate and jargon-free; align the completion scorecard across README/ROADMAP/blueprint (~85%), update the README docs index, CHANGELOG and this prompt library; verify claims against code and live numbers, then push and deploy. | `ARCHITECTURE.md` (new, as-built), `DEMO_SCRIPT.md` (new, 3-min script), `DATA_SOURCES.md` (new, provenance + policy); `ROADMAP.md` 42 KB → 15 KB, `PROJECT_BLUEPRINT.md` 54 KB → 17 KB, `AGENTS.md` 22 KB → 14 KB; scorecard unified at ~85% weighted / ~77% unweighted; README docs index updated; 15-prompt library; 46/46 tests, typecheck, lint and build pass; committed and pushed. |
 
 ## Product prompts (shipped in the app)
 
@@ -566,7 +567,7 @@ Scope:
   (by area and by sprint) and what remains.
 ```
 
-**Outcome:** stale counts/statuses corrected across README, ROADMAP, blueprint, AGENTS, CONTRIBUTING, SECURITY and CHANGELOG; `docs/PROMPTS.md` restructured with the workflow + 13 expert-refined prompts; docs state the roadmap is **~83%** overall (sprint 0/1 done, sprint 4 partial, sprints 2/3/5 mostly open); verified and pushed.
+**Outcome:** stale counts/statuses corrected across README, ROADMAP, blueprint, AGENTS, CONTRIBUTING, SECURITY and CHANGELOG; `docs/PROMPTS.md` restructured with the workflow + 13 expert-refined prompts; docs state the roadmap is **~83%** overall at that point (now **~85%** after the documentation overhaul below; sprint 0/1 done, sprint 4 partial, sprints 2/3/5 mostly open); verified and pushed.
 
 ### 14. Serverless invocation / cost optimization (why 57k of 100k?)
 
@@ -628,7 +629,62 @@ Acceptance / verification:
   (collapse home fan-out into one endpoint, admin N+1 queries).
 ```
 
-**Outcome:** sitemap changed from dynamic (18 API calls/request) to static hourly ISR backed by one lightweight `/products/sitemap` query (1,655 slugs) + cached categories; `apiServerCached` Data Cache applied to home, catalog, product pages and header chrome; public API GETs send s-maxage + stale-while-revalidate headers; local build shows `○ /sitemap.xml` 1h with 1,679 URLs; API-down warm-cache test returned 200 for home/catalog/PDP/sitemap; typecheck, lint, 46 tests and build pass; deployed to `production` and verified (only production-branch deployments created).
+**Outcome:** sitemap changed from dynamic (18 API calls/request) to static hourly ISR backed by one lightweight `/products/sitemap` query (1,655 slugs) + cached categories; `apiServerCached` Data Cache applied to home, catalog, product pages and header chrome; public API GETs send s-maxage + stale-while-revalidate headers; local build shows `○ /sitemap.xml` 1h with 1,679 URLs; API-down warm-cache test returned 200 for home/catalog/PDP/sitemap; typecheck, lint, 46 tests and build pass; deployed to `production` and verified (only production-branch deployments created); cache check 19/19, SEO 27/27, security 15/15 on production.
+
+### 15. Documentation overhaul as a senior engineer
+
+**Short ask (owner):** "enhanced the blueprint, roadmap, architecture etc. markdowns, AGENTS.md as Senior Expert; fill the gaps, some are too big — upgrade these markdowns accordingly and remove unnecessary jargon."
+
+**Expert-refined prompt:**
+
+```text
+You are a principal engineer and technical writer. Rewrite RigBd's documentation
+so a new senior engineer, instructor or maintainer can understand the live
+system in minutes and trust every number in it.
+
+Context: RigBd is live (rigbd-web.vercel.app), repo is public. Current docs:
+README.md, ROADMAP.md, docs/PROJECT_BLUEPRINT.md, AGENTS.md, docs/PROMPTS.md,
+docs/ai-evaluation.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md. Known gaps:
+no docs/ARCHITECTURE.md, no docs/DEMO_SCRIPT.md, no docs/DATA_SOURCES.md;
+ROADMAP and blueprint have grown into planning-heavy, repetitive prose with
+jargon and stale notes; AGENTS.md duplicates explanations.
+
+Do:
+1. Create docs/ARCHITECTURE.md — as-built components, request flows (auth +
+   Google OAuth, catalog/facets, Build Advisor + RigCheck, manual builder,
+   checkout/payments, fulfilment), caching layers and TTLs, security model,
+   failure modes, deployment, key decisions.
+2. Create docs/DEMO_SCRIPT.md (3-minute demo, 5-minute extension, Q&A notes,
+   fallbacks; never print passwords) and docs/DATA_SOURCES.md (catalog
+   provenance 2,323 → 2,194 → 1,660 → 1,655, spec verification rules, prices,
+   image licensing status, personal data, re-import steps, open items).
+3. Rewrite ROADMAP.md as a concise status + prioritized backlog (one
+   scorecard, shipped milestones, P0/P1/P2 tables, sprint overview, watch
+   items, definition of done) — remove the old target-spec prose now that the
+   builders shipped.
+4. Rewrite docs/PROJECT_BLUEPRINT.md as product definition, roles, requirements
+   matrix, AI boundary + eval, architecture summary linking ARCHITECTURE,
+   data/responsible AI, GED 1005 rubric mapping, verification, scorecard, risks.
+5. Rewrite AGENTS.md as a practical operating guide: mission, current state,
+   hard rules, stack/repo map, commands, architecture invariants (AI boundary,
+   DB pooler, caching rules, SEO rules, deploy rules), where-to-change table,
+   prompt workflow, release checklist, context economy.
+6. Align completion numbers everywhere (weighted ~85%, unweighted ~77%),
+   update README (docs index, architecture pointer, roadmap rows, mermaid
+   region label), CONTRIBUTING, CHANGELOG and docs/PROMPTS.md (log row + this
+   prompt as entry 15).
+7. Keep facts verified against code and production numbers (46 tests, eval
+   30/30, SEO 27/27, security 15/15, cache 19/19, sitemap 1,679 static ISR).
+8. Check markdown links, run typecheck/lint/tests/build (docs-only changes
+   still verified), commit in focused chunks, push production + production:main,
+   confirm CI green and only production-branch Vercel deployments.
+
+Tone: plain, specific, senior-engineer writing. Short sentences. Tables over
+essays. No marketing filler, no undefined acronyms, no duplicated history, no
+invented status. Report what changed and the evidence.
+```
+
+**Outcome:** `docs/ARCHITECTURE.md` (new), `docs/DEMO_SCRIPT.md` (new), `docs/DATA_SOURCES.md` (new); `ROADMAP.md` cut from ~42 KB to ~15 KB, `docs/PROJECT_BLUEPRINT.md` from ~54 KB to ~17 KB, `AGENTS.md` from ~22 KB to ~14 KB; one scorecard (~85% weighted, ~77% unweighted) shared by README, ROADMAP and blueprint; README docs index and architecture pointer updated; prompt library now 15 entries; markdown links and stale-claim checks clean; tests, typecheck, lint and build pass; pushed to `production` + `main`, CI green, production deployments verified.
 
 ## Rules for this log
 
