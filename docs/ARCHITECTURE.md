@@ -1,0 +1,316 @@
+# RigBd — Architecture
+
+> As-built reference for the live system (updated 25 Dec 2026).
+> Product scope & status: [PROJECT_BLUEPRINT.md](PROJECT_BLUEPRINT.md) · backlog: [ROADMAP.md](../ROADMAP.md) · prompts: [PROMPTS.md](PROMPTS.md)
+
+## 1. System at a glance
+
+RigBd is a single-vendor tech store and custom PC builder for Bangladesh. A
+Next.js storefront (`rigbd-web`) talks to one Express API (`rigbd-api`), which
+is the only service that touches Supabase Postgres. Payments run through Stripe
+(test mode) plus Cash on Delivery; sign-in uses email + password or Google
+OAuth; OpenAI is used for exactly one step — turning a free-text PC request into
+structured intent.
+
+```mermaid
+flowchart LR
+  B["Browser"] --> W["rigbd-web · Next.js 16<br/>SSR + /api/* rewrite"]
+  W -->|"cached public reads / no-store private reads"| A["rigbd-api · Express 4<br/>Vercel function · sin1"]
+  B -->|"/api/v1/* same-origin"| W
+  A -->|"postgres.js · serialized queue"| DB[("Supabase Postgres<br/>RLS on · no public policies")]
+  A -->|"intent only · strict JSON"| O["OpenAI gpt-6-luna"]
+  A -->|"PaymentIntents · webhook · refunds"| S["Stripe"]
+  S -->|"signed webhook"| A
+  A -->|"state + code exchange"| G["Google OAuth"]
+  A -.->|"planned: licensed uploads"| ST[("Supabase Storage")]
+```
+
+**Design principles**
+
+1. **One seller.** RigBd owns all inventory. There are no seller accounts,
+   payouts or shop pages.
+2. **Server-authoritative commerce.** Prices, stock, delivery fees, totals,
+   compatibility and permissions are computed in the API, never trusted from
+   the client.
+3. **Narrow AI boundary.** The model extracts intent only; deterministic code
+   selects parts, proves compatibility and writes to the database.
+4. **Cache public data, never private data.** Catalog content is cached at the
+   CDN and in Next's Data Cache; session, cart, orders, admin and private
+   builds are always `no-store`.
+5. **Production-only deploys.** Only the `production` branch builds on Vercel;
+   `main` mirrors it and runs CI.
+
+## 2. Components
+
+### 2.1 Web app (`apps/web`)
+
+| Concern | Implementation |
+|---|---|
+| Framework | Next.js 16 App Router · React 19 · TypeScript strict · Tailwind CSS v4 |
+| Rendering | Server components fetch from the API. The root header is user-aware (`getHeaderData()` reads cookies), so pages render dynamically per request; API calls inside them are cached individually. |
+| Public data | `apiServerCached(path, { revalidate })` in `lib/api.ts` → Next Data Cache (`next: { revalidate }`) for 30–300 s |
+| Private data | `apiServer()` (`cache: "no-store"`) for session, cart, orders, admin, private builds |
+| Browser API calls | `apiClient()` to same-origin `/api/v1/*`; `next.config.ts` rewrites to `API_INTERNAL_URL` |
+| Public routes | `/`, `/catalog`, `/products/[slug]`, `/pc-builder`, `/build-advisor`, `/build/[slug]`, `/login`, `/register` |
+| Private routes | `/cart`, `/checkout`, `/orders`, `/orders/[id]`, `/account/builds`, `/admin/*` |
+| SEO | `app/robots.ts` (static), `app/sitemap.ts` (static ISR, hourly, 1,679 URLs), `lib/seo.ts` (canonical, OG/Twitter, JSON-LD builders), noindex layouts for auth/cart/checkout/orders/account/admin |
+| UI system | In-house "solder-mask & silkscreen" tokens, primitives in `components/ui`, Sonner toaster, lazy 3D hero and Spec Bench (three.js / react-three-fiber with SVG fallback) |
+
+`app/sitemap.ts` reads products from `GET /api/v1/products/sitemap` (one query)
+and departments from `GET /api/v1/categories`, both with `revalidate: 3600`.
+Because the route uses no cookies or dynamic APIs, Next prerenders it
+(`○ /sitemap.xml`, 1h). If the API is unreachable at build time it degrades to
+the static + department entries; the next hourly revalidation fills products.
+
+### 2.2 API (`apps/api`)
+
+A single Express 4 app bundled as one Vercel serverless function
+(`api/index.ts`; `vercel.json`: region `sin1`, `maxDuration: 30`, all paths
+rewritten to `/api`).
+
+| Module | Responsibility |
+|---|---|
+| `routes.ts` | Versioned REST endpoints under `/api/v1` — auth, profile/addresses, catalog, facets, cart, checkout, orders, builds, admin; `ok()` / `fail()` envelope, Zod validation, `cachePublic()` helper |
+| `auth.ts` | bcrypt hashing (cost 12), JWT issue/verify, httpOnly cookie, `requireAuth` / `requireRole` (reloads `role` + `is_active` from DB every request) |
+| `google-oauth.ts` | Authorization Code flow helpers: signed state JWT (10 min), nonce cookie, redirect URI, safe `next` path |
+| `db.ts` | postgres.js client (`max: 1`) + `serializeSql()` queue for Supavisor's transaction pooler |
+| `catalog-facets.ts` | Pure facet engine: department-scoped brands, spec buckets, price/rating/availability, disjunctive counts, spec filter parsing + matching |
+| `builds/rigcheck.ts` | Compatibility engine: `checkBuildDetailed` (C1–C12 structured checks, wattage, PSU target), `candidateCompatibility`, `describePart`; `validateBuild` wraps it |
+| `builds/builder.ts` | Deterministic beam builder that turns confirmed intent into a parts list |
+| `ai/provider.ts`, `ai/prompts/v1.ts`, `v2.ts` | OpenAI call (strict `json_schema`, fallback `json_object`), prompt versions, mock provider for dev/CI |
+| `ai/eval.ts` | 30-scenario intent-extraction evaluation; writes `docs/ai-evaluation.md` |
+| `payments.ts` | Stripe PaymentIntent create/resume, signed webhook, reconcile, refund/cancel, mock provider; production fails closed |
+| `invoice.ts` | A4 PDF invoice with `pdf-lib` (amounts labelled `BDT`) |
+| `seed/*` | Catalog seed, merch seed, team seed, cleanup scripts — passwords read from `DEMO_*_PASSWORD` env |
+
+All responses use `{ "ok": true, "data": … }` or
+`{ "ok": false, "error": { "code", "message" } }`. Error handlers do not leak
+raw database or Stripe messages.
+
+### 2.3 Database (`supabase/migrations`)
+
+Hosted Supabase Postgres. Row Level Security is enabled with no public policies
+— only the API reaches the database.
+
+| Migration | Adds / changes |
+|---|---|
+| `20261222130000_baseline.sql` | Core schema: `users`, `addresses`, `categories`, `products`, `reviews`, `sellers` (legacy internal group), `cart_items`, `orders`, `sub_orders`, `order_items`, `builds`, `build_items`, `ai_runs`, `banners`, unused messaging tables (`conversations`, `messages`, `message_reads`) |
+| `20261222170000_merchandising.sql` | `banners`, `products.deal_ends_at` |
+| `20261223120000_single_vendor_roles.sql` | Roles `customer / staff / manager / admin`; legacy `seller` → `staff` |
+| `20261223140000_delivery_zones_cod.sql` | Order delivery zone and payment method / COD fields |
+| `20261223160000_builder_v2.sql` | `builds.source`, `builds.pinned_product_id`, `ai_runs.user_id` |
+| `20261223180000_google_oauth.sql` | Nullable `users.google_id` with unique index |
+
+**Pooler constraint.** The API connects through Supabase's transaction pooler
+with `max: 1` and a serialized query queue (`serializeSql()`). Keep this
+invariant unless connection handling is redesigned and load-tested.
+
+**Legacy notes.** `sellers` rows and `seller_id` columns remain as hidden
+internal inventory groups; retiring them is on the roadmap. Private builds are
+visible by slug to their owner and hidden from guests; public builds are
+indexable.
+
+## 3. Core flows
+
+### 3.1 Authentication and roles
+
+- **Password:** `POST /auth/register` / `POST /auth/login` → bcrypt verify →
+  signed JWT in an httpOnly, `SameSite=Lax` cookie (7-day `maxAge`, `secure` in
+  production).
+- **Google OAuth:** `/auth/google/start` sets a signed state JWT (10 min) and
+  an httpOnly nonce cookie on the web origin → Google consent (`openid email
+  profile`) → `/auth/google/callback` validates state + nonce, exchanges the
+  code server-side, fetches userinfo, requires `email_verified`, links by
+  `google_id` then lower(email), and creates new users as `customer` with no
+  local password. Conflicts, unverified emails and deactivated accounts return
+  `/login?error=google_*`. Running OAuth through the web origin keeps the
+  session cookie first-party.
+- **Authorization:** every authenticated request reloads `role` and `is_active`
+  from the database, so role changes and deactivation take effect immediately.
+  Admin-only team management guards against self-demotion and removing the last
+  active admin. Staff see only `/admin/orders`; managers add dashboard,
+  products, offers, banners and orders; admins add `/admin/users`.
+
+### 3.2 Catalog and filtering
+
+- `GET /products` supports search (`q`), category, comma-separated `brand`,
+  `spec.<key>=v1,v2`, price range, rating, in-stock, deals, sort and offset
+  pagination. Every sort ends with a `p.id` tie-breaker so pagination and the
+  sitemap are deterministic.
+- `GET /catalog/facets` recomputes filter options for the current query:
+  brands scoped to the active department, category-specific spec buckets from
+  `categories.spec_schema`, price buckets, rating and availability. Counts are
+  disjunctive — each group is computed with every other filter applied — so
+  users can see what adding another option would return.
+- The catalog UI keeps all state in the URL (shareable, back/forward safe),
+  with a sticky desktop sidebar and a mobile slide-over drawer.
+- `GET /products/sitemap` returns `{ slug, updated_at }` for all active,
+  approved products in one call (registered before `/products/:slug`).
+
+### 3.3 Build Advisor (AI) and RigCheck
+
+```text
+free text (EN / BN / Banglish)
+  → OpenAI prompt v2 → strict JSON schema (+ Zod) → confidence + missing fields
+  → user reviews/edits the brief
+  → deterministic beam builder over in-stock, approved parts
+  → RigCheck C1–C12 (: pass / fail / pending / info)
+  → swap suggestions (image, price delta, budget impact, reason)
+  → save · share public page · add all to cart (stock re-validated)
+```
+
+- **Guardrails:** prompt v2 handles multi-use phrasing, peripherals exclusion,
+  budget sanity bounds (৳5,000–৳20,00,000), avoid-brands, form-factor synonyms,
+  Bangla currency variants, display targets and injection resistance.
+- **Limits & telemetry:** 10 extractions per 10 minutes and 60/day per user,
+  25 s provider timeout, latency/token usage stored in `ai_runs`; model and
+  prompt version are attributed server-side and raw model names are not shown
+  in buyer-facing UI. `LLM_PROVIDER=mock` keeps dev/CI offline.
+- **Evaluation (`gpt-6-luna`, 30 scenarios):** budget 100% (28/28), primary use
+  100% (29/29), brand P/R/F1 100% (4/4), clarification 100% (2/2), Bangla/
+  Banglish 100% (5/5), schema 100% (30/30), latency p50 1,548 ms / p95
+  3,110 ms, 2,055 tokens avg — full table in [ai-evaluation.md](ai-evaluation.md).
+  A mock eval gate runs in CI. The model never selects products.
+
+### 3.4 Manual PC Builder
+
+- Public to use; sign-in required to save or add to cart. Eight slots
+  (processor, motherboard, RAM, storage, GPU, PSU, case, cooler) with
+  required/optional rules by use case.
+- `POST /builds/parts` returns a filterable chooser where every candidate is
+  annotated server-side by `candidateCompatibility` (compatible-only is the
+  default; blocked parts carry a reason and a "Why it fits" spec view).
+- `POST /builds/check` returns the live C1–C12 checklist, missing required
+  categories, estimated load watts (`(CPU TDP + GPU TDP) × 1.4`) and PSU target.
+- `POST /builds/manual` re-validates with `checkBuildDetailed` before saving
+  (`builds.source = 'manual'`). Drafts persist in `localStorage` + `?parts=` and
+  survive sign-in (`?next=/pc-builder…`). External/portable USB drives are
+  rejected as system storage.
+- Saved builds live in `/account/builds`; public builds render at
+  `/build/[slug]` with visitor remix; product pages offer **Build around this
+  part** (`?pin=`) and the advisor hands off to the manual builder.
+
+### 3.5 Cart, checkout and payments
+
+- **Cart:** server cart (`cart_items`) with stock caps; live header badge;
+  delivery-zone toggle (Inside Dhaka ৳80 / Outside Dhaka ৳130); adding a build
+  re-validates stock and visibility.
+- **Checkout:** saves an address (new or existing), chooses zone and method
+  (Cash on Delivery or Pay online). Prices, fees and totals are computed from
+  database values.
+- **Cash on Delivery:** order created unpaid with provider `cod`, no
+  PaymentIntent; marked paid when the fulfilment status reaches `delivered`.
+- **Online:** Stripe PaymentIntent in BDT. The signed webhook verifies the
+  signature, `metadata.order_id`, `payment_ref`, amount and currency before
+  confirming payment. Returning from Stripe triggers immediate server-side
+  reconcile plus short polling; **Pay now** resumes an unpaid online order
+  (reusing the open PaymentIntent when possible). `POST /orders/:id/cancel`
+  cancels an open PaymentIntent and issues a real Stripe refund when already
+  paid (cancellation aborts if the refund fails). Cancelled orders are never
+  marked paid. Production refuses to start payment without an explicit
+  `PAYMENT_PROVIDER` (no silent mock fallback).
+- **Invoice:** `GET /orders/:id/invoice` streams an A4 PDF (owner or team).
+
+### 3.6 Fulfilment and team console
+
+- Status path: `placed → confirmed → packed → shipped (tracking required) →
+  out_for_delivery → delivered`; staff cancellation restores stock. Staff work
+  one queue at `/admin/orders`; internal `sub_orders` rows are the fulfilment
+  records.
+- Managers manage dashboard, products (approve/reject, offers), banners and
+  orders. Admins additionally manage team accounts on `/admin/users`.
+
+## 4. Caching, rendering and serverless cost
+
+Every Vercel function request counts as an invocation (`rigbd-api` has a 100k/
+month Hobby allowance). Two cache layers keep public traffic away from the
+function:
+
+| Layer | Scope | TTL / behaviour |
+|---|---|---|
+| Vercel CDN | Public API `GET`s: `categories`, `brands` (300 s); `products`, `catalog/facets`, `products/:slug`, `merchandising/home`, `banners` (60 s); `search/suggest` (30 s); `products/sitemap` (600 s). Header: `Cache-Control: public, max-age=0, s-maxage=…, stale-while-revalidate=…` (Vercel serves from cache with `x-vercel-cache: HIT/STALE`). | `stale-while-revalidate` = 4–5× `s-maxage` |
+| Next Data Cache | Server-side public reads via `apiServerCached`: home `merchandising/home` + five product rails (60 s), `categories` + `brands` (300 s); catalog products + facets (60 s), categories (300 s); PDP detail (60 s), category pool (120 s); header categories (300 s), top-strip banners (60 s); sitemap fetches (3,600 s). | One API call per unique URL per window |
+| Static / ISR | `/robots.txt`, `/sitemap.xml` (hourly ISR, 1,679 URLs from the lightweight product index), `/icon.svg` | No API calls per request |
+
+**Never cached:** `/auth/session`, `/cart`, `/orders`, `/admin/*`, private
+builds, mutations and 4xx/5xx responses. Admin edits become visible within the
+relevant TTL (60–300 s).
+
+**Why this exists:** without these layers, one anonymous home render costs 9
+API invocations (8 home calls + header banners), a catalog or product render
+4–7, and `/sitemap.xml` was dynamic (18 calls on every request). Measured in
+production on 25 Dec: the sitemap index is served `HIT` from Vercel's CDN, web
+`/sitemap.xml` is `PRERENDER` → `HIT`, and with the local API stopped, warmed
+home/catalog/PDP pages still returned 200 from Data Cache.
+
+**Known limits and next steps:** home still has 8 server calls on a cache miss
+— collapse them into one cached home payload; admin lists and `loadOrder` still
+have N+1 queries; cache invalidation after admin writes is time-based, not
+tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
+
+## 5. Security model
+
+- **Secrets:** `.env.local` and Vercel env only; `.env.example` has
+  placeholders; seed scripts require `DEMO_*_PASSWORD` (no hardcoded
+  passwords); legacy `seller1..4` accounts are inactive with random passwords.
+- **Public repository:** secret scanning + push protection, Dependabot alerts
+  + automated security updates, private vulnerability reporting. After the
+  repo went public, production demo passwords and `JWT_SECRET` /
+  `JWT_REFRESH_SECRET` were rotated (23 Dec 2026) and old sessions invalidated.
+- **AuthZ:** DB-checked roles on every request; admin-only team APIs; ownership
+  checks on orders, addresses and builds.
+- **Payments:** signature-verified webhook with amount/currency/order checks;
+  fail-closed production provider; real refunds on paid cancellation.
+- **AI:** strict schema + Zod; no catalog access for the model; injection
+  resistance in prompt v2 and evaluated; per-user limits and timeout.
+- **Known gaps:** no login/register rate limiting, no `ALLOW_DEMO_SEED` guard,
+  webhook handlers only for `payment_intent.succeeded` (no failed/refunded
+  events, no event-id dedupe), no audit log, no password reset, no alerting or
+  error tracking yet. See [ROADMAP.md](../ROADMAP.md).
+
+## 6. Reliability and failure modes
+
+| Failure | Current behaviour |
+|---|---|
+| API down | Public pages and header chrome catch fetch errors and render with empty sections; `/sitemap.xml` falls back to static + department URLs, then refreshes after revalidation. |
+| Stripe webhook delayed | Return from Stripe triggers immediate reconcile (`/orders/:id/sync-payment`) and the order page polls briefly; the webhook is the source of truth when it arrives. |
+| OpenAI timeout / outage | 25 s timeout → clear error; the guided form and manual builder work without AI; `LLM_PROVIDER=mock` for local/CI. |
+| DB pooler limits | Single connection + serialized query queue avoids pipelined statements on Supavisor; throughput is the main scaling limit. |
+| Stale cache | Bounded by TTL (60–300 s). After adding a new API endpoint used by `sitemap.ts`, deploy the API first or redeploy web so the static sitemap picks it up. |
+| Realtime messaging | Not available on Vercel serverless; tables exist unused. Needs polling/SSE or a long-lived host. |
+
+## 7. Deployment and operations
+
+| Piece | Setup |
+|---|---|
+| Web | Vercel project `rigbd-web` (root `apps/web`); `API_INTERNAL_URL` points at the API |
+| API | Vercel project `rigbd-api` (root `apps/api`, region `sin1`); custom alias `rigbd-api.vercel.app` |
+| Database | Hosted Supabase project; schema via `supabase db push --remote`; RLS on |
+| Branching | `production` deploys both projects; `main` is kept in sync for CI. **Preview deployments are disabled on both projects** (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches create no Vercel builds. |
+| CI | GitHub Actions: typecheck → web lint → 46 unit tests (Vitest 5.1.2) → production build, with concurrency cancellation |
+| Release check | Local `pnpm typecheck && pnpm lint && pnpm test && pnpm build`; push `production`, then `production:main`; wait for CI + Vercel Ready; run production smoke (SEO 27/27, security 15/15, cache 19/19) |
+| Observability | Vercel logs; Hobby observability is limited to the last 30 minutes for function metrics and the 30-day usage API is Pro-only |
+
+## 8. Key decisions
+
+| Decision | Choice | Rationale / trade-off |
+|---|---|---|
+| Business model | Single vendor, internal roles `staff / manager / admin` | Matches StarTech-style retail model; legacy `sellers` tables kept only as internal inventory groups |
+| Compatibility | Deterministic RigCheck (C1–C12) shared by both builders | Same guarantees for AI and manual paths; AI cannot select parts |
+| AI runtime | OpenAI `gpt-6-luna`, strict `json_schema` + Zod, mock fallback | Predictable JSON; provider quirks (`max_completion_tokens`, no fixed temperature for modern models) handled in one place |
+| Payments | Stripe PaymentIntents + signed webhook + COD, fail-closed provider | Server-authoritative totals and stock; real refunds; COD is required for the local market |
+| Persistence | Raw SQL with postgres.js + serialized queue (`max: 1`) | Works reliably through Supavisor's transaction pooler; lower throughput than a pool, acceptable for current load |
+| Realtime | Not built; DB tables reserved | Vercel serverless cannot hold Socket.IO; needs polling/SSE or a separate host |
+| SEO | Static robots, prerendered hourly ISR sitemap backed by one lightweight index | Full product coverage without per-request API cost |
+| Caching | Next Data Cache + Vercel CDN `s-maxage`/SWR for public GETs only | Cuts serverless invocations on bot/visitor traffic; bounded staleness ≤ 5 min for admin edits |
+| Vercel usage | Production-branch deploys only; previews disabled | Prior setup created ~30 preview builds per project in 14 days; only `production` should deploy |
+| Supply chain | Vitest 5.1.2, Dependabot grouped minor/patch, secret scanning + push protection | Zero open Dependabot alerts; changes verified by CI |
+
+## 9. Related documents
+
+- [PROJECT_BLUEPRINT.md](PROJECT_BLUEPRINT.md) — product scope, requirements, GED 1005 rubric mapping, scorecard
+- [ROADMAP.md](../ROADMAP.md) — remaining work, priorities, definition of done
+- [PROMPTS.md](PROMPTS.md) — prompt log, expert-refine workflow, enhanced prompt library
+- [ai-evaluation.md](ai-evaluation.md) — 30-scenario model evaluation
+- [DEMO_SCRIPT.md](DEMO_SCRIPT.md) · [DATA_SOURCES.md](DATA_SOURCES.md)
+- [README.md](../README.md) — setup, API overview, demo accounts, deployment
