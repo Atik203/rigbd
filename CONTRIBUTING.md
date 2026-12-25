@@ -30,7 +30,7 @@ supabase db push --remote --password "$DB_PASSWORD" --yes
 2. Keep changes small and focused — one concern per PR.
 3. Use Conventional Commits, optionally scoped: `feat(web): …`, `fix(api): …`, `docs: …`, `test: …`, `chore(ci): …`.
 4. Open a PR using the template and describe how you verified it (commands, endpoints, UI screenshots at 375 px and 1280 px where relevant).
-5. If you used AI assistance, log the prompt in [`docs/PROMPTS.md`](docs/PROMPTS.md) in the same PR (see the expert-refine workflow at the top of that file).
+5. If you used AI assistance, log the prompt in [`docs/PROMPTS.md`](docs/PROMPTS.md) in the same PR (see the expert-refine workflow and enhanced prompt library in that file).
 6. `production` is the Vercel deploy branch and is kept in sync with `main` by maintainers. Unless you are the maintainer cutting a release, target `main`.
 
 ## Before opening a PR
@@ -38,7 +38,7 @@ supabase db push --remote --password "$DB_PASSWORD" --yes
 ```bash
 pnpm typecheck   # shared + api + web
 pnpm lint        # ESLint (apps/web)
-pnpm test        # Vitest (RigCheck + builder)
+pnpm test        # Vitest — 46 tests (RigCheck/builder, catalog facets, OAuth, mock eval gate)
 pnpm build       # production build of shared → api → web
 ```
 
@@ -53,7 +53,7 @@ All four must pass locally — CI runs the same commands on every push and pull 
 - UI changes should reuse the existing tokens/primitives, work at 375 px and 1280 px, keep keyboard focus visible, and respect `prefers-reduced-motion`.
 - Never commit secrets (`.env.local`, keys, passwords) or scraped third-party copy/images. See [`SECURITY.md`](SECURITY.md) and the data policy in [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md).
 - Seed spec values must be verifiable; flag unknowns instead of guessing.
-- If your change affects commands, flows, env vars or architecture, update `README.md`, `CHANGELOG.md` and — when status icons change — `docs/PROJECT_BLUEPRINT.md` / `ROADMAP.md` in the same PR.
+- If your change affects commands, flows, env vars or architecture, update `README.md`, `CHANGELOG.md` and — when status icons or completion percentages change — `docs/PROJECT_BLUEPRINT.md` / `ROADMAP.md` in the same PR. Keep `docs/PROMPTS.md` current whenever AI assistance was used.
 
 ## Research data
 

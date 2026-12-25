@@ -158,12 +158,12 @@ AI only **understands the request**; deterministic code **selects the parts and 
 | Rubric criterion | Evidence in RigBd | Status |
 |---|---|---|
 | Problem relevance | Real local pain (PC part compatibility + budget); clear user, clear win | ✅ |
-| Prompt engineering quality | Single-purpose extraction prompt: strict schema, few-shot EN/BN/Banglish, number/language normalization, confidence + missing-fields instead of guessing, prompt versions measured on 30 scenarios | 🟡 (v1 measured; v2–v3 pending) |
-| Workflow design | AI intent extraction → human confirmation → deterministic builder → RigCheck assertion → human edit/swap → cart; guided path needs no AI | ✅ (manual builder 🧭) |
-| Testing | Compatibility engine unit tests + API tests + E2E; eval dataset of 30 scenarios | 🟡 (7 unit tests; API/E2E pending) |
-| Output evaluation | Automated metrics per prompt version with a results table | 🟡 (real `gpt-6-luna` run recorded; latency/tokens/F1 pending) |
-| Documentation | README, `docs/PROMPTS.md`, blueprint, architecture, evaluation report, demo script | 🟡 (ARCHITECTURE.md + DEMO_SCRIPT.md missing) |
-| Responsible AI use | Data minimization, guardrails, human-in-the-loop, no invented products, disclaimers, injection resistance | 🟡 (rate limits/token logging pending) |
+| Prompt engineering quality | Single-purpose extraction prompt: strict schema, few-shot EN/BN/Banglish, number/language normalization, confidence + missing-fields instead of guessing, prompt versions measured on 30 scenarios | ✅ (v1 → v2 shipped; v2 scored 30/30; v3 is post-course) |
+| Workflow design | AI intent extraction → human confirmation → deterministic builder → RigCheck assertion → human edit/swap → cart; guided path needs no AI | ✅ (AI Build Advisor + Manual PC Builder `/pc-builder` both live) |
+| Testing | Compatibility engine unit tests + API tests + E2E; eval dataset of 30 scenarios | ✅ 46 unit tests (RigCheck C1–C12, builder, catalog facets, OAuth, mock eval gate); API suite 39/39 + Playwright E2E run locally (committed CI integration/E2E pending) |
+| Output evaluation | Automated metrics per prompt version with a results table | ✅ real `gpt-6-luna` v2 run recorded: schema/budget/use/brand/clarify/BN 100%, latency p50 1,548 ms / p95 3,110 ms, p50 tokens 2,055 avg |
+| Documentation | README, `docs/PROMPTS.md`, blueprint, architecture, evaluation report, demo script | 🟡 README (banner/badges/screenshots), blueprint, ROADMAP, prompt log + enhanced prompt library, eval report; ARCHITECTURE.md + DEMO_SCRIPT.md missing |
+| Responsible AI use | Data minimization, guardrails, human-in-the-loop, no invented products, disclaimers, injection resistance | ✅ (extract rate limits 10/10 min · 60/day, 25 s provider timeout, token/latency logging, server-side model attribution, injection-resistance prompt + eval cases) |
 | Presentation | Killer 2-minute demo: Bangla request → validated build → swap → add to cart; + manual builder | 🟡 (deck/video pending) |
 
 ### 4.6 Evaluation plan (prompt versions v1 → v3+)
@@ -176,12 +176,12 @@ AI only **understands the request**; deterministic code **selects the parts and 
 |---|---|---|
 | JSON schema validity (raw LLM output) | tracked per prompt version | ✅ 30/30 valid (100%) |
 | Budget extraction accuracy | ≥ 95% exact match after normalization | ✅ 100% (28/28) |
-| Primary-use accuracy | ≥ 90% | ✅ 97% (28/29) |
-| Preference precision / recall (F1 reported) | tracked per version | 🟡 recall only (4/4); F1 pending |
+| Primary-use accuracy | ≥ 90% | ✅ 100% (29/29) |
+| Preference precision / recall (F1 reported) | tracked per version | ✅ precision 100% / recall 100% / F1 100% (4/4) |
 | Clarification correctness (vague input, injection attempt) | ≥ 90% | ✅ 100% (2/2) |
 | Bangla/Banglish subset accuracy | ≥ 90% | ✅ 100% (5/5) |
-| Downstream guarantees (compatibility, budget, stock) | 100% by construction — deterministic builder + RigCheck tests | ✅ by construction (rule tests partial) |
-| Latency p50 / p95, avg tokens | tracked | ⛔ not yet reported |
+| Downstream guarantees (compatibility, budget, stock) | 100% by construction — deterministic builder + RigCheck tests | ✅ by construction + 27 RigCheck/builder unit tests |
+| Latency p50 / p95, avg tokens | tracked | ✅ p50 1,548 ms / p95 3,110 ms; 2,055 tokens avg per call (61,664 total) |
 
 **Prompt iteration log:** every version, the change made, why, and its measured effect — recorded in `docs/ai-evaluation.md` and summarized in `docs/PROMPTS.md`. **v2 is live** (multi-use phrasing, budget sanity bounds, avoid-brands, peripherals handling, Bangla/Banglish currency variants, injection resistance, strict `json_schema` outputs). v2 eval: 30/30 across budget, primary use, brands and clarification, 100% schema-valid, p50 1,548 ms / p95 3,110 ms.
 
@@ -285,10 +285,11 @@ rigbd/
 | shadcn/ui component library | `components.json` + custom `components/ui/{button,badge,price,rating-stars,section-header,scroll-rail}`; no full shadcn Form/etc. | 🟡 |
 | Drizzle ORM | `postgres` (postgres.js) with raw parameterized queries + serialized queue for Supavisor | 🔁 |
 | Socket.IO chat server | Not installed; `conversations/messages/message_reads` tables exist unused; serverless host incompatible as-is | ⛔ |
-| TanStack Query · react-hook-form · sonner | Not installed; custom `apiClient`, React state, inline notices | 🔁 |
+| TanStack Query · react-hook-form | Not installed; custom `apiClient` + React state | 🔁 |
+| Sonner toasts | `sonner` 2.0.8 installed with a custom token-themed `Toaster` (success/error/warning/info accents in light + dark) | ✅ |
 | OpenAI via official `openai` SDK | Raw `fetch` to `/v1/chat/completions`; `gpt-6-luna` compatible (`max_completion_tokens`, no fixed temperature for modern models) | 🔁 ✅ |
 | API + WS on Render/Railway | API runs as Vercel serverless function (`apps/api/vercel.json`, `api/index.ts`, region `sin1`, `maxDuration 30`); DB on Supabase | 🔁 |
-| Vitest + Supertest + Playwright in repo | Vitest: 28 unit tests (27 RigCheck/builder + mock eval gate) in repo; API endpoint suite (39 checks) and Playwright E2E (46 checks) run locally but are not committed to CI yet | 🟡 |
+| Vitest + Supertest + Playwright in repo | Vitest 5.1.2: 46 unit tests (27 RigCheck/builder + 14 catalog facets + 4 Google OAuth + mock eval gate) in repo, 0 open Dependabot alerts; API endpoint suite (39 checks) and Playwright E2E (builder 46, catalog 37, auth/toasts, SEO) run locally but are not committed to CI yet | 🟡 |
 | GitHub Actions CI | `ci.yml`: install → typecheck → web lint → unit tests → build on push/PR (`main` + `production`), concurrency cancel | ✅ core / 🟡 no eval/E2E |
 
 ---
@@ -349,9 +350,9 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 |---|---|---|---|
 | **WS1 — Design system & storefront** | tokens/primitives, home, catalog, search/filter, product page, reviews UI, responsive polish, 3D hero + Spec Bench | Member A | ✅ redesign v2 shipped; 🟡 legacy pages remain |
 | **WS2 — Commerce UI** | Cart, checkout/payment, order history/tracking, account pages, invoice/returns | Member B | ✅ cart v2, checkout v2 (COD/zones), orders list + detail v2, PDF invoice, pay-again live; 🟡 account center, returns/RMA pending |
-| **WS3 — Backend core & security** | Schema/migrations, auth, catalog/cart/order/payment APIs, team roles, validation, tests | Member C | 🟡 flows + roles live; rate limiting, refunds, tests, audit log pending |
-| **WS4 — Build Advisor (scoped AI)** | intent extraction prompt + provider, deterministic builder + RigCheck, swaps, eval suite, `docs/PROMPTS.md` | Member D (+ C on engine) | 🟡 AI + builder live, real eval run; prompt v2, rate limits, Manual PC Builder pending |
-| **WS5 — Realtime, ops console, QA & DevOps** | chat gateway + UI, internal team/admin console, CI, deploy, E2E, docs | Member E (with 4 members folded into B/D) | 🟡 team console live; chat ⛔; QA/E2E/docs pending |
+| **WS3 — Backend core & security** | Schema/migrations, auth, catalog/cart/order/payment APIs, team roles, validation, tests | Member C | 🟡 flows + roles live, Google OAuth, fail-closed payments, signed webhook checks, real refund/cancel, 46 unit tests; login rate limit, audit log, API tests in CI pending |
+| **WS4 — Build Advisor (scoped AI)** | intent extraction prompt + provider, deterministic builder + RigCheck, swaps, eval suite, `docs/PROMPTS.md` | Member D (+ C on engine) | ✅ AI + Manual PC Builder live, prompt v2, strict `json_schema`, rate limits, token telemetry, real eval 30/30, enhanced prompt library |
+| **WS5 — Realtime, ops console, QA & DevOps** | chat gateway + UI, internal team/admin console, CI, deploy, E2E, docs | Member E (with 4 members folded into B/D) | 🟡 team console + CI + Vercel deploy + SEO live; chat ⛔; committed E2E/docs pack pending |
 
 **Working agreement:** GitHub repo with PR reviews, trunk-based branches, Conventional Commits, `docs/PROMPTS.md` updated in every PR that uses AI assistance, all AI-generated code verified by tests.
 
@@ -378,15 +379,15 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 
 | Risk | Mitigation | Status |
 |---|---|---|
-| Intent extraction errors (wrong budget/use, Bangla/Banglish numerals) | Zod schema + sanity ranges, user confirms/edits intent, guided-form fallback, 30-scenario eval per prompt version | ✅ core (sanity bounds, v2 eval pending) |
-| LLM API cost / key unavailable | One short extraction call per request only, token cap, mock provider for dev/CI; guided form works with no key | 🟡 (rate limits pending) |
+| Intent extraction errors (wrong budget/use, Bangla/Banglish numerals) | Zod schema + sanity ranges, user confirms/edits intent, guided-form fallback, 30-scenario eval per prompt version | ✅ core (v2 eval 30/30 across budget, use, brand, clarify, Bangla/Banglish, schema) |
+| LLM API cost / key unavailable | One short extraction call per request only, token cap, mock provider for dev/CI; guided form works with no key | ✅ (extract rate limits 10/10 min · 60/day, 25 s timeout, token/latency telemetry) |
 | Model parameter drift (`gpt-4o-mini` → `gpt-6-luna` rejected `max_tokens`/`temperature`) | Provider detects modern model families and sends `max_completion_tokens` without fixed temperature; env `OPENAI_MODEL=gpt-6-luna`; fallback to guided form | ✅ fixed 23 Dec |
 | No Docker → local Supabase stack unavailable | Hosted Supabase + `supabase link` + `supabase db push`; seed scripts | ✅ |
 | Socket.IO hosting limitation on Vercel | API runs serverless; chat not built — needs polling/SSE or long-lived host | ⛔ open |
-| Payment gateway onboarding delay | Provider abstraction + `mock` provider; Stripe test mode default | ✅ (fail-closed prod mode + refunds pending) |
+| Payment gateway onboarding delay | Provider abstraction + `mock` provider; Stripe test mode default | ✅ fail-closed production mode, signed webhook checks, real Stripe refund/cancel and Pay-now resume live |
 | Stripe confirmation feels slow / status stale | Immediate server-side reconcile (`/orders/:id/sync-payment`) bounded to 2.5s + order page polling with banner; webhook remains source of truth | ✅ fixed 23 Dec |
 | Scope creep / marketplace drift | Single-vendor correction recorded; legacy seller tables hidden and scheduled for cleanup | 🟡 cleanup pending |
-| Public demo admin credentials | Seeded accounts documented for course demo; **must rotate / seed-guard before public launch** | ⛔ P0 in ROADMAP |
+| Public demo admin credentials | Seeded accounts documented for course demo; rotation + env-only seeds after the repo went public (23 Dec 2026) | ✅ demo passwords + JWT secrets rotated; seeds env-only; legacy staff inactive; `ALLOW_DEMO_SEED` guard still pending in ROADMAP |
 | Reference image hotlinks / licensing | Branded fallback; Supabase Storage + licensed images migration | ⛔ P0/P1 in ROADMAP |
 | Team coordination | Workstream ownership, PR reviews, weekly milestone demo | 🟡 |
 
@@ -460,7 +461,7 @@ Missing tables planned: `audit_logs`, `order_events`, `wishlist_items`, `uploads
 | Admin console | 70% | Dashboard/banners/offers/products/orders/users; no categories, reviews, support inbox, AI runs |
 | Build Advisor (AI) | 92% | Scoped extraction (`gpt-6-luna`), prompt v2 + strict JSON schema, rate limits + telemetry, guided form, deterministic builder, RigCheck summary, image-rich swaps with budget impact, manual-builder handoff, My builds; learned ranker post-course |
 | Manual PC Builder | 90% | `/pc-builder` with server-annotated chooser, spec facets, compatible-only, live C1–C12 RigCheck, wattage/PSU, budget gauge, drafts preserved across login, save/share/remix, public build page v2, add-to-cart; optional peripheral slots pending |
-| Google OAuth | 98% | Authorization Code flow on login/register via web origin; state JWT + nonce cookie, code exchange, userinfo, verified-email linking, customer creation, `?error=google_*` messages, unit tests, Vercel env; redirect URIs registered (consent reaches Google sign-in); awaiting one real-account round-trip check |
+| Google OAuth | 100% | Authorization Code flow on login/register via web origin; state JWT + nonce cookie, code exchange, userinfo, verified-email linking, customer creation, `?error=google_*` messages, 4 unit tests, Vercel env; redirect URIs registered; **real Google sign-in completed in production** (owner's Google account linked via `google_id`); callback error paths + login/register UI verified |
 | Chat / realtime | 5% | Tables only |
 | Storefront redesign / UI | 95% | v2 system + 3D on home/catalog/PDP/cart/checkout/orders/build pages; login/register redesigned with Google OAuth; 7 live screenshots + OG cover + logo |
 | SEO & metadata | 95% | `robots.txt` + `sitemap.xml` (1,679 URLs, hourly ISR), `metadataBase`, per-page canonical/OG/Twitter, catalog category titles, JSON-LD (Organization, WebSite, Product, BreadcrumbList), noindex on auth/transactional/private pages, deterministic product sort; Search Console submission pending |

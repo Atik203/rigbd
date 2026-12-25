@@ -6,7 +6,17 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
-### Security — Public-repo hardening (2026-12-23)
+### Changed - Vercel deployment hygiene (2026-12-25)
+
+- **Preview deployments disabled on both Vercel projects** (`rigbd-web`, `rigbd-api`; `previewDeploymentsDisabled: true`). Pushes to `main` and Dependabot branches no longer create Vercel preview builds — only pushes to `production` deploy. Data behind the change: `rigbd-api` had 56 deployments in 14 days, of which **15 were `main` previews and 14 were Dependabot previews**; syncing `production:main` now runs GitHub Actions CI only.
+- Documented the deploy rule in `README.md`, `AGENTS.md` and `ROADMAP.md`.
+
+### Changed - Documentation sync & enhanced prompt library (2026-12-25)
+
+- **Markdown audit against the live build** - every repository doc was re-checked after the SEO, security and dependency releases. Fixed stale test counts (28 -> 46 unit tests, Vitest 5.1.2), corrected the Google OAuth status to 100% (real production sign-in linked), refreshed ROADMAP P0 items (secrets/seed safety, fail-closed payments, webhook hardening, abuse controls now split into done / partly done / remaining), updated the blueprint rubric and scorecard rows (prompt v2 eval, preference P/R/F1, latency/tokens, Sonner installed, WS status), refreshed AGENTS current state + repo map, CONTRIBUTING test command and SECURITY secret-handling policy, and expanded the README highlights, shipped-roadmap row and dependency-security notes.
+- **`docs/PROMPTS.md`** - fixed the broken prompt-log table, added the **expert-refine workflow** (with a reusable prompt template) referenced by CONTRIBUTING, added a new **Enhanced prompt library** that rewrites the owner's short asks (foundation, single-vendor roles, BD commerce, redesign, PC Builder + Advisor v2, catalog facets, toasts, Google OAuth, public-repo security, SEO, GitHub/README, release gate, docs audit) as expert-level reusable prompts with outcomes, and logged the post-SEO fixes (branded OG cover for product cards, Vitest 5.1.2 upgrade, docs sync).
+
+### Security - Public-repo hardening (2026-12-23)
 
 - **Demo credentials rotated** — after the repository went public, production passwords for `admin@rigbd.demo`, `manager@rigbd.demo`, `staff@rigbd.demo` and `customer@rigbd.demo` were replaced with unique random 20-character values stored only in gitignored `.env.local` (never in the repo or README). Legacy `seller1..4@rigbd.demo` staff accounts were deactivated with random passwords. Old published passwords (`Admin@1234`, `Staff@1234`, …) now return 401; the new credentials sign in (verified in production).
 - **JWT secrets rotated** — `JWT_SECRET` and `JWT_REFRESH_SECRET` replaced in `.env.local` and Vercel `rigbd-api` production, invalidating every pre-rotation session cookie at the next deployment.

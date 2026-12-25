@@ -39,7 +39,7 @@
   <a href="docs/ai-evaluation.md"><b>AI evaluation</b></a>
 </p>
 
-> Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a portfolio project. The AI is deliberately scoped to one job — structured intent extraction. Compatibility, pricing, stock and checkout are deterministic code covered by 28 unit tests.
+> Built for **GED 1005 — AI Literacy and Prompt Engineering** (UIU) and extended as a portfolio project. The AI is deliberately scoped to one job — structured intent extraction. Compatibility, pricing, stock and checkout are deterministic code covered by 46 unit tests.
 
 ## Contents
 
@@ -73,6 +73,7 @@
 - **Bangladesh-ready commerce.** Inside Dhaka ৳80 / Outside Dhaka ৳130 delivery, **Cash on Delivery** or card via **Stripe**, checkout v2, order tracking v2, downloadable **PDF invoices**, a staff fulfilment queue and a **Pay now** retry flow for pending online orders.
 - **Single-vendor role model.** `customer`, `staff`, `manager` and `admin` — sessions are re-checked against the database on every request, and admins manage the team from `/admin/users`.
 - **A storefront with a point of view.** The "solder-mask & silkscreen" design system, an interactive 3D exploded mainboard hero, Spec Bench visualisations for GPUs and monitors, a dark mode without flash, and keyboard/reduced-motion accessibility.
+- **Discoverable and public-repo ready.** `robots.txt` + `sitemap.xml` (all 1,655 products + 20 departments), canonical/OG/Twitter metadata, JSON-LD (Organization, WebSite, Product, BreadcrumbList) and `noindex` on private pages; **Google OAuth** on login and register; rotated demo credentials, env-only seed scripts and GitHub secret scanning + push protection.
 
 ## Screenshots
 
@@ -379,6 +380,7 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 ```
 
 - **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request.
+- **Dependencies & repo security** — Vitest 5.1.2 with **0 open Dependabot alerts**; GitHub secret scanning + push protection, Dependabot security updates and private vulnerability reporting are enabled.
 - **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder, an offline mock-eval gate, Google OAuth state/redirect helpers and catalog facet parsing/matching/disjunctive counts — 46 tests across `apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`, `apps/api/src/google-oauth.test.ts` and `apps/api/src/catalog-facets.test.ts`.
 - **API & E2E verification** — endpoint suites cover COD/zone/online payments, the builder (39 checks) and catalog facets/filters (37 Playwright checks across desktop + 375 px mobile); Playwright runs cover the full builder journey, auth pages/toasts and the catalog filter flows at 1280 px and 375 px.
 - **AI eval** runs against the real model and regenerates `docs/ai-evaluation.md`.
@@ -395,6 +397,7 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 | AI | OpenAI | `OPENAI_MODEL=gpt-6-luna`, `LLM_PROVIDER=openai` |
 
 - **Branching** — `production` is the Vercel production branch for both projects; `main` is kept in sync with `production` (`git push origin production production:main`).
+- **Only `production` builds** — preview deployments are disabled on both Vercel projects (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches never trigger Vercel builds and no preview URLs are created; syncing `main` only runs GitHub Actions CI.
 - **Live** — storefront at <https://rigbd-web.vercel.app/>, API health at <https://rigbd-api.vercel.app/api/v1/health>.
 - **Pooler note** — keep `max: 1` and `serializeSql()` in `apps/api/src/db.ts` while the API connects through Supabase's transaction pooler.
 - **Pre-launch checklist** — seeded demo credentials were rotated after the repo went public (legacy staff deactivated, JWT secrets rotated; seed scripts now read `DEMO_*_PASSWORD` from `.env.local`), `robots.ts`/`sitemap.ts` + structured data are live; still to do: replace hotlinked reference images with licensed assets in Supabase Storage and finish the returns/RMA + audit-log work in the roadmap. Security features (secret scanning, push protection, Dependabot security updates, private vulnerability reporting) are enabled on GitHub.
@@ -405,7 +408,7 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 
 | Horizon | Focus |
 |---|---|
-| ✅ Shipped | Single-vendor roles + team console, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2) |
+| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening |
 | 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); Google Search Console submission, API integration tests, Playwright CI, demo video + submission pack |
 | 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, image licensing migration |
 

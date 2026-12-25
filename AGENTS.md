@@ -15,7 +15,7 @@ builder + RigCheck compatibility engine) → save/share/remix → cart/checkout.
 Full plan: `docs/PROJECT_BLUEPRINT.md` (read the relevant section, not the whole
 file); remaining work: `ROADMAP.md`.
 
-## Current state (2026-12-23)
+## Current state (2026-12-25)
 
 - **Single-vendor store (23 Dec 2026):** RigBd sells its own inventory like
   StarTech — no external sellers, shops or payouts. Roles are **customer,
@@ -31,8 +31,8 @@ file); remaining work: `ROADMAP.md`.
   all to cart"), `POST /builds/check|parts|manual`, `POST /builds/:id/duplicate`,
   prompt v2 + strict `json_schema` outputs + per-user extract rate limits
   (10/10 min, 60/day) + token telemetry, eval v2 (30/30, 100% budget/use/schema,
-  100% strict JSON schema, p50 1,548 ms). 28 unit tests; API suite 39/39 and
-  Playwright E2E 46/46 verified locally. Migration
+  100% strict JSON schema, p50 1,548 ms). 46 unit tests on Vitest 5.1.2;
+  API suite 39/39 and Playwright E2E 46/46 verified locally. Migration
   `20261223160000_builder_v2.sql` (`builds.source`, `pinned_product_id`,
   `ai_runs.user_id`). `checkBuildDetailed` in `rigcheck.ts` is the single source
   of truth; `validateBuild` wraps it; external/portable USB drives are rejected
@@ -70,27 +70,31 @@ file); remaining work: `ROADMAP.md`.
   `20261222170000_merchandising.sql` (banners + products.deal_ends_at);
   `20261223120000_single_vendor_roles.sql` (roles customer/staff/manager/admin);
   5 seeded launch banners + 12 launch offers (`seed:merch`) + demo manager/staff (`seed:team`).
-- **Deploy**: Vercel projects `rigbd-web` + `rigbd-api` deploy production from
-  the `production` branch (`main` kept in sync).
+- **Deploy**: Vercel projects `rigbd-web` + `rigbd-api` deploy production only
+  from the `production` branch; `main` is kept in sync for CI only. Preview
+  deployments are disabled on both projects, so `main`/Dependabot pushes never
+  trigger Vercel builds.
 - **Next (ROADMAP.md):** returns/RMA + staff partial refunds, dated order events,
   checkout idempotency/3DS, RBAC audit log + ops depth, committed integration/E2E
   tests, docs pack + demo video, Google Search Console submission.
 - Seed catalog v3: **1,660 SKUs, zero missing required specs**
   (`research/raw/seed_catalog_v3.json`; summary `research/SEED_CATALOG_V3.md`).
   Research pool (2,323 products) stays in `research/raw/full_pool.json` (gitignored).
-- Seeded accounts (passwords reset on re-seed; not shown in the UI; also in
-  gitignored `.env.local` as `DEMO_*`): customer, staff, manager, admin
-  `@rigbd.demo`. Legacy `seller1..4` are now `staff`.
+- Seeded accounts: customer, staff, manager, admin `@rigbd.demo`. Seed scripts
+  read `DEMO_*_PASSWORD` from gitignored `.env.local` and refuse to run without
+  strong values; live production credentials were rotated after the repo went
+  public and are never in docs. Legacy `seller1..4` are `staff` and seeded
+  inactive with random passwords.
 
 ## Repo map
 
 ```text
-apps/web/            Next.js app (App Router, Tailwind v4, shadcn components in components/ui/)
-apps/api/            Express + TS API (src/index.ts = health only in Phase 0; modules land per phase)
+apps/web/            Next.js app (App Router, Tailwind v4, SEO/JSON-LD helpers in lib/seo.ts, robots.ts + sitemap.ts, AI eval in docs/ai-evaluation.md)
+apps/api/            Express + TS API (auth, catalog + facets, cart/checkout/payments, builds + RigCheck, OAuth, seed scripts)
 packages/shared/     zod schemas + ApiResult types (@rigbd/shared)
 supabase/            CLI config + migrations/ (hosted project only; Docker/locals not used)
 research/            Collection/curation pipeline (scripts/research/) + summaries
-docs/                PROJECT_BLUEPRINT.md, PROMPTS.md
+docs/                PROJECT_BLUEPRINT.md, PROMPTS.md (log + enhanced prompt library), ai-evaluation.md, screenshots/
 scripts/research/    Python research collectors/curators (not app runtime)
 ```
 
@@ -314,7 +318,9 @@ When the user gives a rough prompt: (1) silently refine it into a precise prompt
 (goal, context, constraints, output, verification), (2) execute the refined
 version, (3) log only that refined prompt (one `Prompt` column) plus the outcome
 in `docs/PROMPTS.md`. Keep only core project-related prompts; no meta/workflow
-rows, no "expert refined" naming.
+rows. The separate **Enhanced prompt library** section of `docs/PROMPTS.md` is
+the owner's explicit GED 1005 deliverable of short asks rewritten as
+expert-level reusable prompts — update it when the owner supplies new ones.
 
 ## Context economy (max caching)
 
