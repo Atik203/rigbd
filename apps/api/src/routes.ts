@@ -85,6 +85,16 @@ function fail(res: Response, status: number, code: string, message: string): voi
   res.status(status).json({ ok: false, error: { code, message } } satisfies ApiResult<never>);
 }
 
+/**
+ * Let Vercel's CDN absorb bot/traffic bursts on public GET responses (s-maxage +
+ * stale-while-revalidate). Next's Data Cache is the first layer for SSR reads;
+ * this protects direct API and browser/proxy hits. Do NOT use on user-specific
+ * or authenticated routes.
+ */
+function cachePublic(res: Response, sMaxAge: number, staleWhileRevalidate = sMaxAge * 4): void {
+  res.setHeader("Cache-Control", `public, max-age=0, s-maxage=${sMaxAge}, stale-while-revalidate=${staleWhileRevalidate}`);
+}
+
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return schema.parse(body);
 }
@@ -382,6 +392,7 @@ export function registerRoutes(app: Express): void {
   // ------------------------------------------------------------ catalog
   app.get("/api/v1/categories", wrap(async (_req, res) => {
     const rows = await sql`select * from categories order by sort_order asc, name asc`;
+    cachePublic(res, 300, 900);
     ok(res, { categories: rows });
   }));
 
@@ -468,12 +479,27 @@ export function registerRoutes(app: Express): void {
     const [{ total }] = await sql`
       select count(*)::int as total from products p
       join categories c on c.id = p.category_id ${where}`;
+    cachePublic(res, 60, 300);
     ok(res, { items, total, page: pg.page, pageSize: pg.pageSize });
+  }));
+
+  // Lightweight product index for /sitemap.xml — one invocation instead of paging the catalog.
+  // Registered before /api/v1/products/:slug so "sitemap" is never parsed as a slug.
+  app.get("/api/v1/products/sitemap", wrap(async (_req, res) => {
+    const rows = (await sql`
+      select slug, coalesce(updated_at, created_at) as updated_at
+      from products
+      where is_active = true and approval_status = 'approved'
+      order by created_at desc, id asc`) as unknown as Array<{ slug: string; updated_at: string | Date | null }>;
+    cachePublic(res, 600, 1800);
+    ok(res, { products: rows });
   }));
 
   // Public catalog facet counts (disjunctive). Scope is active+approved + category + q;
   // every other filter is applied in memory so each group ignores its own selection.
   app.get("/api/v1/catalog/facets", wrap(async (req, res) => {
+    // Set before any return so unknown-category empty payloads are cacheable too.
+    cachePublic(res, 60, 300);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const categoryParam = typeof req.query.category === "string" ? req.query.category.trim() : "";
 
@@ -563,11 +589,13 @@ export function registerRoutes(app: Express): void {
       select brand, count(*)::int as products_count from products
       where is_active = true and approval_status = 'approved' and brand is not null and brand <> ''
       group by brand order by products_count desc, brand asc limit 200`;
+    cachePublic(res, 300, 900);
     ok(res, { brands: rows });
   }));
 
   // Header search suggestions: products + matching categories + matching brands.
   app.get("/api/v1/search/suggest", wrap(async (req, res) => {
+    cachePublic(res, 30, 120);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     if (q.length < 2) return ok(res, { products: [], categories: [], brands: [] });
     const pat = `%${q.replace(/[%_]/g, "\\$&")}%`;
@@ -608,6 +636,7 @@ export function registerRoutes(app: Express): void {
                  secondary_cta_label, secondary_cta_href, theme, sort_order
           from banners where ${live}
           order by placement asc, sort_order asc, created_at asc`;
+    cachePublic(res, 60, 300);
     ok(res, { banners });
   }));
 
@@ -634,6 +663,7 @@ export function registerRoutes(app: Express): void {
       select count(*)::int as products from products
       where is_active = true and approval_status = 'approved'`;
     const [{ categories: totalCategories }] = await sql`select count(*)::int as categories from categories`;
+    cachePublic(res, 60, 300);
     ok(res, { banners, deals, counts: { products: totalProducts, categories: totalCategories } });
   }));
 
@@ -659,6 +689,7 @@ export function registerRoutes(app: Express): void {
       distribution[String(row.rating)] = row.count;
       total += row.count;
     }
+    cachePublic(res, 60, 300);
     ok(res, { product, reviews, review_summary: { total, distribution } });
   }));
 
