@@ -53,7 +53,7 @@ All four must pass locally — CI runs the same commands on every push and pull 
 - UI changes should reuse the existing tokens/primitives, work at 375 px and 1280 px, keep keyboard focus visible, and respect `prefers-reduced-motion`.
 - Never commit secrets (`.env.local`, keys, passwords) or scraped third-party copy/images. See [`SECURITY.md`](SECURITY.md) and the data policy in [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md).
 - Seed spec values must be verifiable; flag unknowns instead of guessing.
-- If your change affects commands, flows, env vars or architecture, update `README.md`, `CHANGELOG.md` and — when status icons or completion percentages change — `docs/PROJECT_BLUEPRINT.md` / `ROADMAP.md` in the same PR. Keep `docs/PROMPTS.md` current whenever AI assistance was used.
+- If your change affects commands, flows, env vars or architecture, update `README.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` and — when status or completion percentages change — `docs/PROJECT_BLUEPRINT.md` / `ROADMAP.md` in the same PR. Keep `docs/PROMPTS.md` current whenever AI assistance was used.
 
 ## Research data
 

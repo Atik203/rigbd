@@ -150,9 +150,9 @@ flowchart LR
     UI["Next.js 16 App Router<br/>React 19 · Tailwind CSS 4<br/>3D hero + Spec Bench"]
   end
 
-  subgraph Vercel["Vercel (sin1)"]
+  subgraph Vercel["Vercel"]
     WEB["rigbd-web<br/>SSR + /api/* rewrite"]
-    API["rigbd-api<br/>Express 4 serverless function"]
+    API["rigbd-api<br/>Express 4 serverless · sin1"]
   end
 
   subgraph Services["Managed services"]
@@ -168,6 +168,8 @@ flowchart LR
   API -- "create / reconcile / refund" --> STRIPE
   STRIPE -- "signed webhook" --> API
 ```
+
+For the full as-built reference — components, request flows, caching layers and TTLs, security model, failure modes and key decisions — see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 **Engineering decisions worth knowing**
 
@@ -405,29 +407,34 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 
 ## Roadmap
 
-**Overall blueprint completion: ~83%.** The full prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
+**Overall blueprint completion: ~85%** (weighted by core scope; see the scorecard in [`ROADMAP.md`](ROADMAP.md)). The prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
 
 | Horizon | Focus |
 |---|---|
-| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening |
-| 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); Google Search Console submission, API integration tests, Playwright CI, demo video + submission pack |
-| 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, image licensing migration |
+| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening, **invocation reduction** (Next Data Cache, CDN cache headers, static-ISR sitemap via lightweight product index), production-only Vercel deploys (previews disabled), **documentation overhaul** (architecture, blueprint, roadmap, demo script, data sources, prompt library) |
+| 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, permissions map, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); CI integration + Playwright suites; trust pages + account center; Google Search Console submission, demo video + slides, portfolio pack, licensed image migration |
+| 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, observability, scale hardening |
 
 ## Documentation
 
 | Document | What it covers |
 |---|---|
-| [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md) | Product/technical blueprint with ✅/🟡/⛔/🧭 status markers and scorecard |
-| [`ROADMAP.md`](ROADMAP.md) | Live backlog: Manual PC Builder + Build Advisor v2 spec, role matrix, page polish, sprints |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | As-built system: components, flows, caching layers, security, failure modes, key decisions |
+| [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md) | Product scope, requirements, GED 1005 rubric mapping, scorecard, risks |
+| [`ROADMAP.md`](ROADMAP.md) | Status scorecard, prioritized backlog, sprint plan, watch items, definition of done |
+| [`docs/PROMPTS.md`](docs/PROMPTS.md) | Prompt log, expert-refine workflow, enhanced prompt library, shipped product prompts |
 | [`docs/ai-evaluation.md`](docs/ai-evaluation.md) | 30-scenario intent-extraction evaluation results |
-| [`docs/PROMPTS.md`](docs/PROMPTS.md) | Core prompts log and expert-refine workflow used during development |
+| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | 3-minute live demo script, 5-minute extension, Q&A notes and fallbacks |
+| [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md) | Catalog provenance, spec verification rules, licensing and data policy |
 | [`CHANGELOG.md`](CHANGELOG.md) | Notable changes, Keep a Changelog format |
-| [`AGENTS.md`](AGENTS.md) | Repository conventions for AI coding agents working on this codebase |
+| [`AGENTS.md`](AGENTS.md) | Operating guide for AI agents and contributors (rules, commands, invariants) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`SECURITY.md`](SECURITY.md) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Contribution workflow, vulnerability reporting, community expectations |
 
 ## Data, licensing & credits
 
-- **Seed catalog** — `research/raw/seed_catalog_v3.json`: 1,660 entries imported, 5 parse-artifact SKUs deactivated and 1 price repaired, leaving **1,655 active SKUs**. Specs were collected from public product listings and cross-checked; see [`research/SEED_CATALOG_V3.md`](research/SEED_CATALOG_V3.md). Launch offers lower 12 products from their original catalog price (`compare_at_price`).
+Full provenance, verification rules and data policy: [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md).
+
+- **Seed catalog** — `research/raw/seed_catalog_v3.json`: 1,660 entries imported, 5 parse-artifact SKUs deactivated and 1 price repaired, leaving **1,655 active SKUs**. Specs were collected from public product listings and cross-checked; see [`research/SEED_CATALOG_V3.md`](research/SEED_CATALOG_V3.md) and [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md). Launch offers lower 12 products from their original catalog price (`compare_at_price`).
 - **Product images** — development uses reference URLs to public storefronts. Replace them with licensed or permitted images (Supabase Storage bucket `product-images`) before public launch; no third-party marketing copy or images are republished as RigBd's own.
 - **Trademarks** — product names and brands belong to their respective owners. RigBd is an independent academic/portfolio project and is not affiliated with or endorsed by any brand or retailer.
 - **Course context** — built for GED 1005 (AI Literacy and Prompt Engineering) at United International University; AI is used only for intent extraction and every prompt is logged in [`docs/PROMPTS.md`](docs/PROMPTS.md).
