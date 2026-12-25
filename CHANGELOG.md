@@ -6,6 +6,14 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
+### Changed - Invocation reduction: Data Cache, CDN cache headers & lightweight sitemap index (2026-12-25)
+
+- **Root cause found:** `/sitemap.xml` was rendered dynamically (`ƒ`) on every request, and each render paged the catalog 17 times + `/categories` = **18 API invocations per sitemap hit**. Combined with `apiServer` using `cache: "no-store"` (home fanned out 8 calls + header chrome per SSR render; catalog/PDP 4–7 each), crawler and visitor traffic was multiplying serverless invocations on `rigbd-api`.
+- **Sitemap is now prerendered hourly ISR:** new public `GET /api/v1/products/sitemap` returns every active product's `slug` + `updated_at` in one query (1,655 rows, ~100 KB, `Cache-Control` 600 s smoke-tested) — registered before `/products/:slug`. `app/sitemap.ts` reads that index + cached categories, so the route builds as `○ /sitemap.xml` (revalidate 1h, 1,679 URLs = 1,655 products + 20 departments + 4 static) and costs at most 2 API calls per hourly revalidation instead of 18 per request.
+- **Next Data Cache for public SSR reads:** added `apiServerCached()` (`next: { revalidate }`, optional tags) in `apps/web/lib/api.ts`. Home (`merchandising/home` 60 s, categories/brands 300 s, 5 product rails 60 s), catalog (`products` 60 s, `facets` 60 s, categories 300 s), product pages (detail 60 s, category pool 120 s, shared metadata) and header chrome (categories 300 s, banners 60 s) now hit Next's Data Cache per URL per window. Session, cart, orders, admin and private builds stay `apiServer()` (`no-store`).
+- **Vercel CDN cache headers on public API GETs:** `cachePublic(res, sMaxAge, swr)` sets `Cache-Control: public, max-age=0, s-maxage=…, stale-while-revalidate=…` on categories/brands (300 s), products/facets/product detail/home merchandising/banners (60 s), search suggest (30 s) and the sitemap index (600 s). Authenticated routes and 404s send no cache headers.
+- **Verified locally:** build output lists `○ /sitemap.xml 1h`; prerendered body has 1,679 `<loc>` entries; after warming home, catalog and a PDP, stopping the local API process entirely still returned **200** for home (660 KB), catalog RAM (698 KB), PDP (310 KB) and sitemap (368 KB) from Data Cache / static ISR; `/api/v1/cart` 401 and missing product 404 have no `Cache-Control`.
+
 ### Changed - Vercel deployment hygiene (2026-12-25)
 
 - **Preview deployments disabled on both Vercel projects** (`rigbd-web`, `rigbd-api`; `previewDeploymentsDisabled: true`). Pushes to `main` and Dependabot branches no longer create Vercel preview builds — only pushes to `production` deploy. Data behind the change: `rigbd-api` had 56 deployments in 14 days, of which **15 were `main` previews and 14 were Dependabot previews**; syncing `production:main` now runs GitHub Actions CI only.

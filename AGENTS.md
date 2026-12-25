@@ -53,6 +53,13 @@ file); remaining work: `ROADMAP.md`.
   + OG/Twitter metadata on new public pages, keep `/admin`, `/account`, cart,
   checkout, orders and auth pages `noindex`, and use `jsonLdString()` for
   structured data. `NEXT_PUBLIC_SITE_URL` overrides the canonical origin.
+- **Caching (25 Dec, invocation reduction):** public SSR reads use
+  `apiServerCached()` in `apps/web/lib/api.ts` (`next: { revalidate: 60-300 }`);
+  user-specific reads (session, cart, orders, private builds, admin) keep
+  `apiServer()` (`no-store`). Public API GETs call `cachePublic(res, sMaxAge)`
+  in `routes.ts` for Vercel CDN headers — never on authenticated routes.
+  `/sitemap.xml` is static hourly ISR backed by `GET /api/v1/products/sitemap`
+  (1,655 slug rows in one call); keep that route before `/products/:slug`.
 - **Phases 0–3 done + live** (repo `Atik203/rigbd`, CI green — typecheck, lint,
   tests, build; README with banner/badges/screenshots): monorepo + Supabase
   migrations, identity/catalog (1,655 active SKUs of 1,660 imported), commerce

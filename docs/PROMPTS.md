@@ -60,6 +60,7 @@ relevant local/production checks; report exact numbers and any failures.
 | 2026-12-23 | The repo is public now: audit it, harden exposed credentials, and make the site SEO-optimised. Rotate leaked demo credentials + JWT secrets, remove hardcoded passwords from seed code, enable GitHub security features, upgrade the README badges. Then add `robots.txt` + `sitemap.xml` (all products + departments), category-aware metadata/canonical/OG/Twitter cards, JSON-LD (Organization, WebSite, Product, BreadcrumbList), noindex on private/transactional pages, branded OG cover/logo assets, and verify everything live. | Security: rotated admin/manager/staff/customer passwords + deactivated legacy seller staff + rotated JWT secrets in `.env.local` and Vercel; seed scripts now require `DEMO_*_PASSWORD` env; `.env.example` placeholders; GitHub secret scanning/push protection + Dependabot security updates + private vuln reporting enabled; production security check 15/15. SEO: `lib/seo.ts`, `app/robots.ts`, `app/sitemap.ts` (1,679 unique URLs — fixed 133 pagination duplicates with id tie-breakers), per-page metadata/JSON-LD/OG (1200×630 cover + 512 logo), noindex layouts; production SEO check 27/27. |
 | 2026-12-23 | Follow-up after launch review: point product social cards at the branded OG cover instead of hotlinked product photos (unreliable third-party hosts), and resolve the Dependabot advisories in dev tooling rather than deferring them — upgrade Vitest to the patched line, re-run unit tests and CI, and note the change in the changelog. | `openGraph`/`twitter` on product pages now use `/og-cover.jpg` (verified in production); Vitest `3.2.7 → 5.1.2` clears all 6 open Dependabot alerts (2 critical) — `dependabot alerts open: 0`, 46/46 tests pass on Vitest 5, CI green on `production` and `main`. |
 | 2026-12-25 | Audit every repository markdown document against the live build; correct anything stale (test counts, OAuth status, roadmap P0 items, blueprint scorecard, AGENTS state/repo map, CONTRIBUTING/SECURITY notes) and add an **Enhanced prompt library** to `docs/PROMPTS.md` that rewrites the owner's short project asks as expert-level reusable prompts with outcomes; then verify the docs are consistent and push. | README, ROADMAP, `docs/PROJECT_BLUEPRINT.md`, AGENTS, CONTRIBUTING, SECURITY, CHANGELOG and `docs/PROMPTS.md` synced; broken prompt-log table fixed; expert-refine workflow + 13-prompt library added; `pnpm typecheck`, lint, 46 tests and build pass; committed and pushed to `production` + `main`. |
+| 2026-12-25 | Cut `rigbd-api` serverless invocations: audit why the project is at ~57k/100k Hobby invocations, add a Next Data Cache helper (`apiServerCached`) for public SSR reads, add a lightweight `GET /api/v1/products/sitemap` index so `/sitemap.xml` becomes prerendered hourly ISR instead of 18 API calls per request, send `Cache-Control: public, s-maxage, stale-while-revalidate` on public API GETs, keep auth/404 responses uncached, verify locally, document and deploy. | `○ /sitemap.xml 1h` in build with 1,679 URLs (1,655 products + 20 departments + 4 static); `/products/sitemap` 1,655 unique rows; API stopped after warm → home/catalog/PDP/sitemap still 200 from Data Cache; public routes carry `Cache-Control`, `/cart` 401 + missing product 404 do not; 46/46 tests, typecheck/lint/build pass; deployed and production-verified. |
 
 ## Product prompts (shipped in the app)
 
@@ -566,6 +567,68 @@ Scope:
 ```
 
 **Outcome:** stale counts/statuses corrected across README, ROADMAP, blueprint, AGENTS, CONTRIBUTING, SECURITY and CHANGELOG; `docs/PROMPTS.md` restructured with the workflow + 13 expert-refined prompts; docs state the roadmap is **~83%** overall (sprint 0/1 done, sprint 4 partial, sprints 2/3/5 mostly open); verified and pushed.
+
+### 14. Serverless invocation / cost optimization (why 57k of 100k?)
+
+**Short ask (owner):** "Why is rigbd-api almost 57k invocations out of my 100k/month Hobby limit? Fix it and push deploy."
+
+**Expert-refined prompt:**
+
+```text
+You are a senior platform + Next.js performance engineer. rigbd-api (Vercel
+serverless function, project prj_QAnOU1C5IhBXSS4EvWMoynb0MTVv, region sin1) has
+used ~57k of the 100k monthly Function Invocations allowance. Diagnose the
+cause with evidence, reduce invocations without changing user-visible behaviour,
+then ship and verify in production.
+
+Investigate (read-only first):
+- Measure API fan-out per page render in apps/web: apiServer uses
+  cache: "no-store"; getHeaderData calls cookies() so pages are dynamic.
+  Count calls in app/page.tsx (8), catalog (products/facets/categories),
+  product page (detail + category pool + generateMetadata), and header chrome.
+- Check whether /sitemap.xml is static/ISR or dynamic: inspect
+  .next/prerender-manifest.json and the build route table; app/sitemap.ts pages
+  /products 17 times + categories (18 calls) per execution.
+- Check Vercel deployment history for preview builds triggered by main or
+  Dependabot; disable preview deployments on both projects if present
+  (previewDeploymentsDisabled: true), since only `production` should deploy.
+- Note plan limits honestly: the 30-day usage/observability API is Pro-only on
+  Hobby; use last-30-minute telemetry + code + deployment data.
+
+Implement:
+1. lib/api.ts: keep apiServer() as no-store for user-specific reads (session,
+   cart, orders, private builds, admin); add apiServerCached(path, { revalidate,
+   tags }) using fetch next: { revalidate } for public content.
+2. Apply apiServerCached: home (merch/home 60s, categories/brands 300s, rails
+   60s), catalog (products 60s, facets 60s, categories 300s), product detail
+   60s + pool 120s + metadata, header categories 300s/banners 60s.
+3. API: add GET /api/v1/products/sitemap (active+approved: slug, coalesce(
+   updated_at, created_at); ordered created_at desc, id asc; registered BEFORE
+   /products/:slug) returning { products }.
+4. API: add cachePublic(res, sMaxAge, swr) setting Cache-Control: public,
+   max-age=0, s-maxage=…, stale-while-revalidate=… on public GETs only:
+   categories/brands 300s, products/facets/product detail/home merch/banners
+   60s, search suggest 30s, sitemap index 600s. Never on auth/cart/orders or
+   404/error responses.
+5. app/sitemap.ts: use apiServerCached + /products/sitemap + categories, keep
+   revalidate = 3600 and graceful fallback; it must prerender as static ISR with
+   all 1,679 URLs.
+6. Update README, ROADMAP, docs/PROJECT_BLUEPRINT.md, AGENTS.md, CHANGELOG.md
+   and docs/PROMPTS.md.
+
+Acceptance / verification:
+- Build output shows `○ /sitemap.xml` with 1h revalidate and 1,679 <loc> rows.
+- GET /products/sitemap returns 1,655 unique slugs with Cache-Control; public
+  routes carry cache headers; /cart 401 and missing-product 404 do not.
+- Warm home, catalog RAM and a PDP, then stop the API: all three plus sitemap
+  still return 200 from Data Cache / ISR.
+- pnpm typecheck, lint, 46/46 tests, pnpm build pass; CI green on production
+  and main; only production-branch Vercel deployments created; production SEO
+  and smoke checks still pass. Report numbers and remaining opportunities
+  (collapse home fan-out into one endpoint, admin N+1 queries).
+```
+
+**Outcome:** sitemap changed from dynamic (18 API calls/request) to static hourly ISR backed by one lightweight `/products/sitemap` query (1,655 slugs) + cached categories; `apiServerCached` Data Cache applied to home, catalog, product pages and header chrome; public API GETs send s-maxage + stale-while-revalidate headers; local build shows `○ /sitemap.xml` 1h with 1,679 URLs; API-down warm-cache test returned 200 for home/catalog/PDP/sitemap; typecheck, lint, 46 tests and build pass; deployed to `production` and verified (only production-branch deployments created).
 
 ## Rules for this log
 
