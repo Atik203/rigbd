@@ -12,7 +12,7 @@ import {
 import { ProductCard } from "@/components/product-card";
 import { buttonVariants } from "@/components/ui/button";
 import { SectionLink } from "@/components/ui/section-header";
-import { apiServer, type Category, type ProductsResult } from "@/lib/api";
+import { apiServerCached, type Category, type ProductsResult } from "@/lib/api";
 import {
   catalogHref,
   countActiveFilters,
@@ -37,7 +37,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   let active: { slug: string; label: string } | null = null;
   if (categoryParam) {
     try {
-      const { categories } = await apiServer<{ categories: Category[] }>("/api/v1/categories");
+      const { categories } = await apiServerCached<{ categories: Category[] }>("/api/v1/categories", { revalidate: 300 });
       const match = categories.find((c) => c.slug === categoryParam || c.id === categoryParam);
       if (match) active = { slug: match.slug, label: categoryMeta(match.slug, match.name).label };
     } catch {
@@ -120,9 +120,9 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   let apiFailed = false;
   try {
     const [r, cats, f] = await Promise.all([
-      apiServer<ProductsResult>(`/api/v1/products?${productQs.toString()}`),
-      apiServer<{ categories: Category[] }>("/api/v1/categories"),
-      apiServer<CatalogFacets>(`/api/v1/catalog/facets?${facetQs.toString()}`),
+      apiServerCached<ProductsResult>(`/api/v1/products?${productQs.toString()}`, { revalidate: 60 }),
+      apiServerCached<{ categories: Category[] }>("/api/v1/categories", { revalidate: 300 }),
+      apiServerCached<CatalogFacets>(`/api/v1/catalog/facets?${facetQs.toString()}`, { revalidate: 60 }),
     ]);
     result = r;
     categories = cats.categories;

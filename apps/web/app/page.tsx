@@ -13,7 +13,7 @@ import { ProductCard } from "@/components/product-card";
 import { Price } from "@/components/ui/price";
 import { SectionHeader, SectionLink } from "@/components/ui/section-header";
 import {
-  apiServer,
+  apiServerCached,
   type Banner,
   type BrandCount,
   type Category,
@@ -120,15 +120,17 @@ const PROMO_THEME: Record<Banner["theme"], string> = {
 };
 
 export default async function HomePage() {
+  // Public data is cached in Next's Data Cache (60-300 s): one API call per URL per
+  // window instead of 8-9 invocations on every SSR render / crawler hit.
   const [merchRes, catsRes, brandsRes, topRes, newRes, budgetRes, gpuRes, laptopRes] = await Promise.allSettled([
-    apiServer<HomeMerchandising>("/api/v1/merchandising/home"),
-    apiServer<{ categories: Category[] }>("/api/v1/categories"),
-    apiServer<{ brands: BrandCount[] }>("/api/v1/brands"),
-    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=10&sort=rating"),
-    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=10&sort=newest"),
-    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=10&maxPrice=15000&sort=rating"),
-    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=3&category=graphics-card&sort=rating"),
-    apiServer<ProductsResult>("/api/v1/products?page=1&pageSize=3&category=laptop&sort=rating"),
+    apiServerCached<HomeMerchandising>("/api/v1/merchandising/home", { revalidate: 60 }),
+    apiServerCached<{ categories: Category[] }>("/api/v1/categories", { revalidate: 300 }),
+    apiServerCached<{ brands: BrandCount[] }>("/api/v1/brands", { revalidate: 300 }),
+    apiServerCached<ProductsResult>("/api/v1/products?page=1&pageSize=10&sort=rating", { revalidate: 60 }),
+    apiServerCached<ProductsResult>("/api/v1/products?page=1&pageSize=10&sort=newest", { revalidate: 60 }),
+    apiServerCached<ProductsResult>("/api/v1/products?page=1&pageSize=10&maxPrice=15000&sort=rating", { revalidate: 60 }),
+    apiServerCached<ProductsResult>("/api/v1/products?page=1&pageSize=3&category=graphics-card&sort=rating", { revalidate: 60 }),
+    apiServerCached<ProductsResult>("/api/v1/products?page=1&pageSize=3&category=laptop&sort=rating", { revalidate: 60 }),
   ]);
 
   const merch = settled(merchRes, { banners: [], deals: [], counts: { products: 0, categories: 0 } });

@@ -8,9 +8,34 @@ async function parseResult<T>(res: Response): Promise<T> {
   return body.data;
 }
 
-/** Server-side fetch (absolute API URL, no-store so catalog/merch data stays fresh). */
+/**
+ * Server-side fetch for user-specific data (session, cart, orders, private builds).
+ * Always no-store — never use it for public catalog/merch content.
+ */
 export async function apiServer<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${SERVER_API_BASE}${path}`, { cache: "no-store", ...init });
+  return parseResult<T>(res);
+}
+
+export interface CachedFetchOptions {
+  /** Seconds the response stays fresh in Next's Data Cache. */
+  revalidate?: number;
+  /** Optional cache tags for on-demand revalidation (`revalidateTag`). */
+  tags?: string[];
+}
+
+/**
+ * Cached server-side fetch for public content (home, catalog, product pages, header chrome).
+ * Collapses repeated SSR renders into one API invocation per URL per revalidate window,
+ * so bot/crawler fan-out no longer multiplies serverless invocations.
+ */
+export async function apiServerCached<T>(path: string, options?: CachedFetchOptions): Promise<T> {
+  const res = await fetch(`${SERVER_API_BASE}${path}`, {
+    next: {
+      revalidate: options?.revalidate ?? 60,
+      ...(options?.tags ? { tags: options.tags } : {}),
+    },
+  });
   return parseResult<T>(res);
 }
 

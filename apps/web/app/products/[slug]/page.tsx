@@ -20,7 +20,7 @@ import { Price } from "@/components/ui/price";
 import { RatingStars } from "@/components/ui/rating-stars";
 import { SectionHeader, SectionLink } from "@/components/ui/section-header";
 import {
-  apiServer,
+  apiServerCached,
   type ProductDetail,
   type ProductDetailResult,
   type ProductListItem,
@@ -80,7 +80,7 @@ function pickPeers(product: ProductDetail, pool: ProductListItem[]): ProductList
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   try {
-    const { product } = await apiServer<ProductDetailResult>(`/api/v1/products/${slug}`);
+    const { product } = await apiServerCached<ProductDetailResult>(`/api/v1/products/${slug}`, { revalidate: 60 });
     const path = `/products/${product.slug}`;
     const price = Number(product.price);
     const baseDescription =
@@ -105,7 +105,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const { slug } = await params;
   let data: ProductDetailResult | null = null;
   try {
-    data = await apiServer<ProductDetailResult>(`/api/v1/products/${slug}`);
+    data = await apiServerCached<ProductDetailResult>(`/api/v1/products/${slug}`, { revalidate: 60 });
   } catch {
     notFound();
   }
@@ -117,8 +117,9 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const meta = categoryMeta(categorySlug, categoryName);
 
   const poolResult = await Promise.allSettled([
-    apiServer<ProductsResult>(
+    apiServerCached<ProductsResult>(
       `/api/v1/products?category=${encodeURIComponent(categorySlug)}&page=1&pageSize=100&sort=rating`,
+      { revalidate: 120 },
     ),
   ]);
   const pool = poolResult[0].status === "fulfilled" ? poolResult[0].value.items : [];

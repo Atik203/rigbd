@@ -1,12 +1,14 @@
 import type { MetadataRoute } from "next";
 
-import { apiServer, type Category, type ProductListItem, type ProductsResult } from "@/lib/api";
+import { apiServerCached, type Category } from "@/lib/api";
 import { SITE_URL } from "@/lib/seo";
 
-/** Re-generate hourly (ISR) so new products, prices and categories stay fresh. */
+/**
+ * Re-generate hourly (ISR). With cached fetches and no cookies/dynamic APIs this
+ * route is prerendered as ISR, so only an actual revalidation (at most once an
+ * hour, when requested) calls the API — not every sitemap request.
+ */
 export const revalidate = 3600;
-
-const PAGE_SIZE = 100;
 
 const STATIC_ENTRIES: Array<{ path: string; changeFrequency: "daily" | "weekly" | "monthly"; priority: number }> = [
   { path: "/", changeFrequency: "daily", priority: 1 },
@@ -15,12 +17,16 @@ const STATIC_ENTRIES: Array<{ path: string; changeFrequency: "daily" | "weekly" 
   { path: "/build-advisor", changeFrequency: "weekly", priority: 0.8 },
 ];
 
-type ProductRow = ProductListItem & { updated_at?: string | null; created_at?: string | null };
+interface SitemapProductRow {
+  slug: string;
+  updated_at?: string | null;
+}
 
 /**
  * /sitemap.xml — static pages + all departments + every active product.
- * Degrades gracefully to static/department URLs if the API is unreachable
- * during a build (e.g., CI without a running API).
+ * Products come from one lightweight index endpoint (GET /api/v1/products/sitemap)
+ * instead of paging the catalog 17 times. Degrades gracefully to static/department
+ * URLs if the API is unreachable during a build (e.g., CI without a running API).
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
@@ -33,7 +39,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let categories: Category[] = [];
   try {
-    categories = (await apiServer<{ categories: Category[] }>("/api/v1/categories")).categories;
+    categories = (await apiServerCached<{ categories: Category[] }>("/api/v1/categories", { revalidate: 3600 })).categories;
   } catch {
     categories = [];
   }
@@ -46,28 +52,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
   }
 
-  const products: ProductRow[] = [];
+  let products: SitemapProductRow[] = [];
   try {
-    const first = await apiServer<ProductsResult>(`/api/v1/products?page=1&pageSize=${PAGE_SIZE}&sort=newest`);
-    products.push(...(first.items as ProductRow[]));
-    const totalPages = Math.min(200, Math.ceil(first.total / PAGE_SIZE));
-    for (let page = 2; page <= totalPages; page++) {
-      try {
-        const res = await apiServer<ProductsResult>(`/api/v1/products?page=${page}&pageSize=${PAGE_SIZE}&sort=newest`);
-        products.push(...(res.items as ProductRow[]));
-      } catch {
-        break; // keep what we already collected
-      }
-    }
+    const data = await apiServerCached<{ products: SitemapProductRow[] }>("/api/v1/products/sitemap", { revalidate: 3600 });
+    products = data.products ?? [];
   } catch {
-    products.length = 0;
+    products = [];
   }
 
   const seen = new Set<string>();
   for (const product of products) {
     if (!product.slug || seen.has(product.slug)) continue;
     seen.add(product.slug);
-    const modified = product.updated_at ?? product.created_at ?? null;
+    const modified = product.updated_at ?? null;
     const lastModified = modified && !Number.isNaN(Date.parse(modified)) ? new Date(modified) : now;
     entries.push({
       url: `${SITE_URL}/products/${product.slug}`,
