@@ -17,7 +17,7 @@ always server-authoritative code.
 ## Current state (30 Dec 2026)
 
 - **Live:** web <https://rigbd-web.vercel.app/> · API `rigbd-api.vercel.app` ·
-  repo `Atik203/rigbd` is **public**. Overall blueprint completion **~85%**
+  repo `Atik203/rigbd` is **public**. Overall blueprint completion **~86%**
   (`docs/PROJECT_BLUEPRINT.md`); remaining work in `ROADMAP.md`.
 - **Single vendor:** roles are `customer / staff / manager / admin`. Admins
   manage accounts at `/admin/users`; every request reloads `role` + `is_active`.
@@ -35,8 +35,16 @@ always server-authoritative code.
   accepting both UUID and UUID[] for `ram`/`storage`, and keep `?parts=` parsing
   for both legacy positional and keyed multi forms.
 - **Commerce:** zones Inside Dhaka ৳80 / Outside ৳130, Cash on Delivery or
-  Stripe, checkout/orders v2, PDF invoice, Pay-now retry, fail-closed
-  `PAYMENT_PROVIDER`, signed webhook checks, real refund/cancel.
+  Stripe, checkout/orders v2, PDF invoice, Pay-now retry (unpaid **and failed**
+  orders), fail-closed `PAYMENT_PROVIDER`, signed webhook checks with
+  `webhook_events` dedupe (`succeeded` / `payment_failed` / `charge.refunded`),
+  Stripe 10 s timeout + 1 retry, **checkout `Idempotency-Key`** replay, real
+  full/partial refunds + `refunds` ledger. **Wave 2A (30 Dec):** `order_events`
+  dated history (+ internal notes), single-query order hydration (no N+1),
+  returns/RMA (`return_requests`, `/admin/returns`: approve/reject/receive/
+  refund), staff partial refunds (`/admin/orders/:id/refunds`), admin order
+  detail/notes APIs. Migrations applied through
+  `20261230200000_order_events_refunds_returns.sql`.
 - **Catalog & UX:** 1,655 active products across 20 departments, catalog v3
   facets (`GET /catalog/facets`), redesign v2 (3D hero, PDP Spec Bench),
   Sonner toasts, reviews.
@@ -59,9 +67,10 @@ always server-authoritative code.
   `main` and Dependabot pushes never create Vercel builds. `main` mirrors
   `production` for CI. `production` is protected (required CI check
   `typecheck-build`, no force-push or deletion, enforced for admins).
-- **Phases 0–3 live:** monorepo + 6 migrations, 1,655 SKUs, COD/Stripe, PDF
-  invoices, Google OAuth (real sign-in linked), admin + fulfilment console,
-  both builders, real-model eval in `docs/ai-evaluation.md`.
+- **Phases 0–3 live:** monorepo + 9 migrations, 1,655 SKUs, COD/Stripe, PDF
+  invoices, Google OAuth (real sign-in linked), admin + fulfilment + returns
+  console, both builders (RAM/storage up to 4 entries each), real-model eval in
+  `docs/ai-evaluation.md`.
 
 ## Hard rules
 
@@ -106,7 +115,9 @@ apps/api/            Express 4 + TS on Vercel serverless (sin1)
   src/catalog-facets.ts  facet engine + spec filter parsing (pure, tested)
   src/builds/        rigcheck.ts, builder.ts, tests
   src/ai/            provider.ts, prompts/v1.ts, v2.ts, eval.ts
-  src/payments.ts    Stripe + COD provider, signed webhook, reconcile, refunds
+  src/payments.ts    Stripe + COD provider, signed webhook + event dedupe, reconcile, refunds
+  src/order-events.ts   recordOrderEvent() dated order history writer
+  src/orders-helpers.ts pure return-workflow + refund money helpers (tested)
   src/invoice.ts     pdf-lib invoice
   src/google-oauth.ts OAuth helpers
   src/seed/          catalog, merch, team seeds (env-driven passwords; guard.ts ALLOW_DEMO_SEED)
@@ -126,7 +137,7 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
 | Dev API / web | `pnpm dev:api` (4000, `tsx watch`) / `pnpm dev:web` (3000) |
 | Typecheck (all) | `pnpm typecheck` |
 | Web lint | `pnpm --filter @rigbd/web lint` |
-| Unit tests | `pnpm test` (Vitest, 50 tests) |
+| Unit tests | `pnpm test` (Vitest, 63 tests) |
 | Production build | `pnpm build` |
 | AI eval (real model) | `pnpm --filter @rigbd/api eval:ai` (writes `docs/ai-evaluation.md`) |
 | Catalog seed | `$env:ALLOW_DEMO_SEED='true'; pnpm seed` (bash: `ALLOW_DEMO_SEED=true pnpm seed`) |
@@ -161,9 +172,21 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
   cases redirect to `/login?error=google_*`. Web login/register must keep
   `next` safe (`sanitizeNextPath`).
 - **Payments:** production throws unless `PAYMENT_PROVIDER` is explicit; `mock`
-  only when explicitly selected. Webhook is raw-body signature verified and
-  checks `metadata.order_id`, `payment_ref`, amount and currency. Cancelled
-  orders are never marked paid. COD auto-marks paid on delivery.
+  only when explicitly selected. Webhook is raw-body signature verified,
+  deduplicated in `webhook_events` (delete the row if handling fails so Stripe
+  retries) and checks `metadata.order_id`, `payment_ref`, amount and currency.
+  Cancelled orders are never marked paid. COD auto-marks paid on delivery.
+- **Orders, returns & refunds:** checkout accepts `Idempotency-Key` (unique per
+  user) and replays the same order. Every customer-visible/internal order action
+  appends an `order_events` row inside the transaction (`recordOrderEvent`);
+  `visibility = 'internal'` events (staff notes, provider notices) must never be
+  returned to customers. Refunds only go through `performRefund` (validates the
+  `refunds` ledger balance, calls Stripe first with an idempotency key, then
+  writes the ledger and marks the order `refunded` only when the total is
+  covered). Return transitions live in `RETURN_TRANSITIONS`
+  (`orders-helpers.ts`) — update helpers + tests together. `decorateOrders()` /
+  `loadOrder()` hydrate orders in a fixed number of queries; don't reintroduce
+  per-order loops.
 - **AI:** `gpt-6-luna` via raw `fetch`; send `max_completion_tokens` and omit
   fixed `temperature` for modern model families. `LLM_PROVIDER=mock` for
   dev/CI. Model and prompt version are attributed server-side; never trust
@@ -203,7 +226,8 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
 | Auth / OAuth / addresses | `apps/api/src/auth.ts`, `google-oauth.ts`, `routes.ts` · `apps/web/app/login|register`, `lib/api.ts` |
 | Catalog / facets / search | `apps/api/src/routes.ts`, `catalog-facets.ts` · `apps/web/app/catalog`, `components/catalog/*`, `components/header/search-box.tsx`, `lib/catalog-filters.ts` |
 | Product detail / Spec Bench | `apps/web/app/products/[slug]/page.tsx`, `components/pdp/*`, `lib/pdp/*` |
-| Cart / checkout / orders | `apps/web/app/cart|checkout|orders`, `components/*cart*`, `components/stripe-payment-form.tsx` · API routes + `payments.ts`, `invoice.ts` |
+| Cart / checkout / orders | `apps/web/app/cart|checkout|orders`, `components/*cart*`, `components/stripe-payment-form.tsx` · API routes + `payments.ts`, `order-events.ts`, `orders-helpers.ts`, `invoice.ts` |
+| Returns & refunds | `apps/web/app/admin/returns/page.tsx`, order page `Returns & refunds` / `Order history` sections · API `POST /orders/:id/returns`, `/admin/returns*`, `/admin/orders/:id/{refunds,notes}` |
 | Build Advisor + manual builder | `apps/api/src/builds/*`, `ai/*`, `routes.ts` · `apps/web/app/build-advisor|pc-builder|account/builds|build/[slug]`, `components/builder/*`, `lib/builder.ts` |
 | Admin / fulfilment / team | `apps/web/app/admin/*`, `components/admin/*` · API `/admin/*` routes |
 | SEO / caching / sitemap | `apps/web/lib/seo.ts`, `app/robots.ts`, `app/sitemap.ts`, `lib/api.ts`, `lib/server/header-data.ts` · `routes.ts` `cachePublic` |
@@ -224,7 +248,7 @@ include secrets or live passwords.
 
 ## Verification and release checklist
 
-1. `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm test` (expect 50/50),
+1. `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm test` (expect 63/63),
    `pnpm build`. For sitemap/caching changes also verify the build route table
    shows `○ /sitemap.xml` with 1,679 `<loc>` entries.
 2. UI: check 375 px and 1280 px (overflow, focus, light/dark where relevant);

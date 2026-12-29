@@ -83,7 +83,9 @@ rewritten to `/api`).
 | `builds/builder.ts` | Deterministic beam builder that turns confirmed intent into a parts list |
 | `ai/provider.ts`, `ai/prompts/v1.ts`, `v2.ts` | OpenAI call (strict `json_schema`, fallback `json_object`), prompt versions, mock provider for dev/CI |
 | `ai/eval.ts` | 30-scenario intent-extraction evaluation; writes `docs/ai-evaluation.md` |
-| `payments.ts` | Stripe PaymentIntent create/resume, signed webhook, reconcile, refund/cancel, mock provider; production fails closed |
+| `payments.ts` | Stripe PaymentIntent create/resume, signed webhook (`payment_intent.succeeded` / `payment_intent.payment_failed` / `charge.refunded`) with `webhook_events` dedupe, 10 s timeout + 1 retry, reconcile, full/partial refunds (`refundStripeAmount` with idempotency key), cancel, mock provider; production fails closed |
+| `order-events.ts` | `recordOrderEvent(db, …)` best-effort dated history writer (customer-visible or internal notes) used inside order transactions |
+| `orders-helpers.ts` | Pure helpers: return-workflow transitions, BDT rounding, refundable balance, over-refund check, default return refund (unit-tested) |
 | `invoice.ts` | A4 PDF invoice with `pdf-lib` (amounts labelled `BDT`) |
 | `seed/*` | Catalog seed, merch seed, team seed, cleanup scripts — passwords read from `DEMO_*_PASSWORD` env; `seed` and `seed:team` call `assertDemoSeedAllowed()` (`guard.ts`) and refuse unless `ALLOW_DEMO_SEED=true` |
 
@@ -112,6 +114,7 @@ Hosted Supabase Postgres. Row Level Security is enabled with no public policies
 | `20261223180000_google_oauth.sql` | Nullable `users.google_id` with unique index |
 | `20261230120000_review_integrity.sql` | Unique `(product_id, user_id)` index `reviews_product_user_uidx` — one review per customer per product |
 | `20261230190000_build_item_positions.sql` | `build_items.position` (0 = primary, 1..3 = additional RAM kits / storage drives) + index — existing rows default 0 |
+| `20261230200000_order_events_refunds_returns.sql` | `order_events` (dated history, visibility), `orders.idempotency_key` + unique `(user_id, idempotency_key)`, `return_requests` (one open per order item), `refunds` ledger, `webhook_events` dedupe — all RLS-enabled |
 
 **Pooler constraint.** The API connects through Supabase's transaction pooler
 with `max: 1` and a serialized query queue (`serializeSql()`). Keep this
@@ -229,25 +232,67 @@ free text (EN / BN / Banglish)
   database values.
 - **Cash on Delivery:** order created unpaid with provider `cod`, no
   PaymentIntent; marked paid when the fulfilment status reaches `delivered`.
+- **Idempotent checkout:** the web sends a per-attempt `Idempotency-Key` header
+  (or `idempotencyKey` in the body); `orders (user_id, idempotency_key)` is
+  unique. A repeat returns the same order with `replayed: true` (resuming the
+  PaymentIntent for unpaid/failed online orders, or `null` payment for COD/paid);
+  a concurrent duplicate that hits the unique index is replayed the same way.
 - **Online:** Stripe PaymentIntent in BDT. The signed webhook verifies the
-  signature, `metadata.order_id`, `payment_ref`, amount and currency before
-  confirming payment. Returning from Stripe triggers immediate server-side
-  reconcile plus short polling; **Pay now** resumes an unpaid online order
-  (reusing the open PaymentIntent when possible). `POST /orders/:id/cancel`
-  cancels an open PaymentIntent and issues a real Stripe refund when already
-  paid (cancellation aborts if the refund fails). Cancelled orders are never
+  signature, `metadata.order_id`, `payment_ref`, amount and currency, and
+  deduplicates by `event.id` (`webhook_events`; failed handling deletes the row
+  so Stripe's retry is processed). `payment_intent.succeeded` marks the order
+  paid (from `unpaid` **or** `failed`), `payment_intent.payment_failed` sets
+  `failed` + records a `payment_failed` event, `charge.refunded` records an
+  internal event and marks fully refunded orders `refunded`. Returning from
+  Stripe triggers immediate server-side reconcile plus short polling; **Pay now**
+  resumes an `unpaid` or `failed` online order (reusing the open PaymentIntent
+  when possible). `POST /orders/:id/cancel` cancels an open PaymentIntent,
+  issues a full Stripe refund when already paid (aborting if Stripe fails), and
+  writes a matching row to the `refunds` ledger. Cancelled orders are never
   marked paid. Production refuses to start payment without an explicit
   `PAYMENT_PROVIDER` (no silent mock fallback).
 - **Invoice:** `GET /orders/:id/invoice` streams an A4 PDF (owner or team).
 
-### 3.6 Fulfilment and team console
+### 3.6 Fulfilment, order history, returns and refunds
 
-- Status path: `placed → confirmed → packed → shipped (tracking required) →
-  out_for_delivery → delivered`; staff cancellation restores stock. Staff work
-  one queue at `/admin/orders`; internal `sub_orders` rows are the fulfilment
-  records.
-- Managers manage dashboard, products (approve/reject, offers), banners and
-  orders. Admins additionally manage team accounts on `/admin/users`.
+- **Fulfilment:** `placed → confirmed → packed → shipped (tracking required) →
+  out_for_delivery → delivered`; staff cancellation restores stock and COD is
+  auto-marked paid on delivery. Staff work `/admin/orders`; internal
+  `sub_orders` rows are the fulfilment records. Managers manage dashboard,
+  products (approve/reject, offers), banners and orders; admins also manage team
+  accounts on `/admin/users`.
+- **Order history:** every meaningful action appends an `order_events` row
+  inside the same transaction where practical (placed, fulfilment steps with
+  tracking, COD cash collected, payment paid/failed, cancelled, return
+  requested/approved/rejected/received/refunded, refunds). Visibility is
+  `customer` or `internal` (staff notes, provider `charge.refunded` notices);
+  customers only ever receive `customer` events. `GET /orders/:id` returns
+  `events`, `returns`, `refunds`, `refund_total` and `refundable_remaining`.
+- **Order hydration:** `decorateOrders()` loads any number of orders in a fixed
+  set of queries (`sub_orders`, items, optional events, returns, refunds) and
+  groups them in memory — `GET /orders` no longer fans out per order, and
+  `/admin/fulfilment` loads all shipment items in one query.
+- **Returns (RMA):** a customer can request a return on a `delivered` order item
+  (`POST /orders/:id/returns`) for a quantity not already returned or in
+  progress. One open request (`requested` / `approved` / `received`) per item is
+  enforced by both a check (`RETURN_EXISTS`) and a partial unique index. Staff
+  process requests at `/admin/returns` (`PATCH /admin/returns/:id`):
+  `requested → approved | rejected | cancelled`, `approved → received`, and
+  `approved | received → refunded`; the note is stored as `staff_note` and
+  echoed in the customer-visible order event.
+- **Refunds ledger:** `performRefund()` validates the amount against the
+  remaining refundable balance (`total − sum(refunds)`), calls Stripe
+  (`refundStripeAmount`, partial or full, with an idempotency key) **before**
+  writing the ledger row, then inserts into `refunds`, records a `refund` event,
+  and flips `orders.payment_status` to `refunded` only when the ledger covers
+  the full total. COD/mock orders record manual refunds (`cod_manual` / `mock`).
+  A Stripe rejection returns `502 REFUND_FAILED` with no DB change; if the
+  ledger write fails after Stripe succeeded the API returns
+  `REFUND_LEDGER_FAILED` so staff check Stripe before retrying. Staff can also
+  issue direct refunds (`POST /admin/orders/:id/refunds`, item × quantity or an
+  explicit amount) and internal notes (`POST /admin/orders/:id/notes`);
+  `GET /admin/orders/:id` returns the buyer, internal events, returns and
+  refunds.
 
 ## 4. Caching, rendering and serverless cost
 
@@ -314,11 +359,16 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
   closed/removed, both projects were redeployed clean, and `production` was
   protected. **Follow-up:** rotate Vercel API env secrets that those builds
   could read (tracked in ROADMAP §3.3).
+- **Orders & money integrity:** checkout is idempotent (`Idempotency-Key` +
+  unique index); Stripe webhooks are signature-verified, event-id deduplicated
+  and reconciled synchronously on return; refunds are validated against the
+  ledger balance before any provider call; order timelines record who did what;
+  internal staff notes never reach customer responses.
 - **Known gaps:** no login/register/public-endpoint rate limiting beyond AI
-  extraction; no forgot/reset password; webhook handles only
-  `payment_intent.succeeded` (no failed/refunded events, no event-id dedupe);
-  no audit log, no alerting or error tracking yet; review moderation and
-  account center UI not built. See [ROADMAP.md](../ROADMAP.md).
+  extraction; no forgot/reset password; no audit log for admin/team mutations
+  (order events cover order history only); no alerting or error tracking yet;
+  admin order-detail UI, review moderation and account center UI not built.
+  See [ROADMAP.md](../ROADMAP.md).
 
 ## 6. Reliability and failure modes
 
@@ -339,7 +389,7 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
 | API | Vercel project `rigbd-api` (root `apps/api`, region `sin1`); custom alias `rigbd-api.vercel.app` |
 | Database | Hosted Supabase project; schema via `supabase db push --remote`; RLS on |
 | Branching | `production` deploys both projects; `main` mirrors it for CI. Releases merge via PR to `production` (required `typecheck-build` check), then `main` is fast-forwarded. **Preview deployments are disabled on both projects** (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches create no Vercel builds. Both branches are protected; `production` blocks force-push/deletion and enforces admins. |
-| CI | GitHub Actions: typecheck → web lint → 50 unit tests (Vitest 5.1.2) → production build, with concurrency cancellation; separate CodeQL workflow (`security-extended`, JS/TS) on push/PR/schedule |
+| CI | GitHub Actions: typecheck → web lint → 63 unit tests (Vitest 5.1.2) → production build, with concurrency cancellation; separate CodeQL workflow (`security-extended`, JS/TS) on push/PR/schedule |
 | Release check | Local `pnpm typecheck && pnpm lint && pnpm test && pnpm build`; PR to `production` (required `typecheck-build` CI + CodeQL), merge, fast-forward `main` with `git push origin production:main`; wait for Vercel Ready; run production smoke (headers/CSP, SEO 27/27, security 15/15, cache 19/19) |
 | Observability | Vercel logs; Hobby observability is limited to the last 30 minutes for function metrics and the 30-day usage API is Pro-only |
 
