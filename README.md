@@ -239,7 +239,7 @@ cp .env.example .env.local      # fill in Supabase, JWT and optional OpenAI / St
 supabase link --project-ref <project-ref>
 supabase db push --remote --password "$DB_PASSWORD" --yes
 
-pnpm seed                        # 1,655-SKU catalog, demo accounts, banners and offers
+ALLOW_DEMO_SEED=true pnpm seed   # 1,655-SKU catalog, demo accounts, banners and offers (explicit opt-in)
 pnpm dev:api                     # http://localhost:4000/api/v1/health
 pnpm dev:web                     # http://localhost:3000
 ```
@@ -257,7 +257,7 @@ See [`.env.example`](.env.example) for the complete, commented template.
 | AI | `OPENAI_API_KEY`, `OPENAI_MODEL`, `LLM_PROVIDER` | `gpt-6-luna` + `openai` in production; `mock` offline |
 | Payments | `PAYMENT_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | `stripe` in production (fail-closed); `mock` offline only |
 | Images | `IMAGE_MODE`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `reference` hotlinks for development; move to licensed storage before public launch |
-| Demo seeds | `DEMO_ADMIN_*`, `DEMO_MANAGER_*`, `DEMO_STAFF_*`, `DEMO_CUSTOMER_*` | Used by seed scripts; override in `.env.local` |
+| Demo seeds | `DEMO_ADMIN_*`, `DEMO_MANAGER_*`, `DEMO_STAFF_*`, `DEMO_CUSTOMER_*`, `ALLOW_DEMO_SEED` | Used by seed scripts; `pnpm seed` and `seed:team` refuse to run unless `ALLOW_DEMO_SEED=true` is set for that command |
 
 Never commit `.env.local` or real keys — see [SECURITY.md](SECURITY.md).
 
@@ -275,7 +275,7 @@ New Google users are created as `customer` with no local password; existing acco
 
 ## Demo accounts
 
-`pnpm seed` and `pnpm seed:team` create demo accounts from the `DEMO_*` keys in `.env.local` (`.env.example` ships placeholders — use unique strong passwords). Seed scripts read the passwords from the environment and refuse to run without them; no live passwords are stored in this repository or printed in this README.
+`pnpm seed` and `pnpm seed:team` create demo accounts from the `DEMO_*` keys in `.env.local` (`.env.example` ships placeholders — use unique strong passwords). Both scripts refuse to run unless `ALLOW_DEMO_SEED=true` is set explicitly for that command (on PowerShell: `$env:ALLOW_DEMO_SEED='true'; pnpm seed`), so an accidental run can never overwrite production accounts. They also refuse to run without the passwords; no live passwords are stored in this repository or printed in this README.
 
 | Role | Email | Access |
 |---|---|---|
@@ -374,16 +374,16 @@ The eval includes vague requests, an impossible ৳5,000 gaming budget, "1.5 lak
 ```bash
 pnpm typecheck                         # shared + api + web (TypeScript strict)
 pnpm lint                              # ESLint for apps/web
-pnpm test                              # Vitest: 46 tests (catalog facets, RigCheck/builder, OAuth, mock eval gate)
+pnpm test                              # Vitest: 50 tests (RigCheck/builder, facets, OAuth, API errors, mock eval gate)
 pnpm build                             # shared → api → web production builds
 pnpm --filter @rigbd/api eval:ai       # 30-scenario live intent-extraction eval
 pnpm --filter @rigbd/api seed:merch    # idempotent banners / offers / category copy seed
-pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
+$env:ALLOW_DEMO_SEED='true'; pnpm --filter @rigbd/api seed:team   # explicit demo team seed
 ```
 
-- **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request.
-- **Dependencies & repo security** — Vitest 5.1.2 with **0 open Dependabot alerts**; GitHub secret scanning + push protection, Dependabot security updates and private vulnerability reporting are enabled.
-- **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder, an offline mock-eval gate, Google OAuth state/redirect helpers and catalog facet parsing/matching/disjunctive counts — 46 tests across `apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`, `apps/api/src/google-oauth.test.ts` and `apps/api/src/catalog-facets.test.ts`.
+- **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request; `codeql.yml` runs CodeQL `security-extended` analysis for JavaScript/TypeScript on pushes, PRs and weekly.
+- **Dependencies & repo security** — Vitest 5.1.2 with **0 open Dependabot alerts**; GitHub secret scanning + push protection, Dependabot security updates and private vulnerability reporting are enabled. `production` is protected (required `typecheck-build`, no force-push/deletion, enforced for admins).
+- **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder, an offline mock-eval gate, Google OAuth state/redirect helpers, catalog facet parsing/matching/disjunctive counts and API error sanitisation/request ids — 50 tests across `apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`, `apps/api/src/google-oauth.test.ts`, `apps/api/src/catalog-facets.test.ts` and `apps/api/src/http.test.ts`.
 - **API & E2E verification** — endpoint suites cover COD/zone/online payments, the builder (39 checks) and catalog facets/filters (37 Playwright checks across desktop + 375 px mobile); Playwright runs cover the full builder journey, auth pages/toasts and the catalog filter flows at 1280 px and 375 px.
 - **AI eval** runs against the real model and regenerates `docs/ai-evaluation.md`.
 - **Release verification** includes API smoke suites for COD/zone/online-payment flows and Playwright checks across storefront, checkout, order pages, invoice downloads, admin and role guards; smoke checks are run against the production deployment after every release.
@@ -398,12 +398,14 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 | Payments | Stripe | Webhook endpoint: `POST /api/v1/payments/webhook/stripe` |
 | AI | OpenAI | `OPENAI_MODEL=gpt-6-luna`, `LLM_PROVIDER=openai` |
 
-- **Branching** — `production` is the Vercel production branch for both projects; `main` is kept in sync with `production` (`git push origin production production:main`).
+- **Branching** — `production` is the Vercel production branch for both projects; `main` is kept in sync with `production` (`git push origin production:main`) after each release. Both branches are protected; `production` requires the `typecheck-build` CI check, blocks force-push/deletion and is enforced for admins, so releases merge via a PR to `production` and direct pushes are rejected by design.
 - **Only `production` builds** — preview deployments are disabled on both Vercel projects (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches never trigger Vercel builds and no preview URLs are created; syncing `main` only runs GitHub Actions CI.
+- **Web security headers** — `apps/web/proxy.ts` sets a per-request nonce Content-Security-Policy for HTML (framework scripts, the theme bootstrap and JSON-LD carry the nonce; Stripe.js/Elements are allowed on the checkout flow); `next.config.ts` adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and limits `next/image` to the 7 catalog image hosts + `*.supabase.co`. API responses carry `x-request-id`; 5xx responses return a generic message + `requestId` and log details server-side only.
+- **Reviews & seeds** — reviews require a delivered, non-refunded order item for the product and are limited to one per customer/product (unique index); `pnpm seed` / `seed:team` refuse unless `ALLOW_DEMO_SEED=true` is set.
 - **Low-invocation rendering** — public SSR reads use Next's Data Cache (`apiServerCached`: 60–300 s; `/sitemap.xml` is prerendered ISR with `revalidate = 3600`) and public API GETs send `Cache-Control: public, max-age=0, s-maxage=…, stale-while-revalidate=…` so Vercel's CDN absorbs traffic bursts. User-specific reads (session, cart, orders, private builds, admin) remain `no-store`.
 - **Live** — storefront at <https://rigbd-web.vercel.app/>, API health at <https://rigbd-api.vercel.app/api/v1/health>.
 - **Pooler note** — keep `max: 1` and `serializeSql()` in `apps/api/src/db.ts` while the API connects through Supabase's transaction pooler.
-- **Pre-launch checklist** — seeded demo credentials were rotated after the repo went public (legacy staff deactivated, JWT secrets rotated; seed scripts now read `DEMO_*_PASSWORD` from `.env.local`), `robots.ts`/`sitemap.ts` + structured data are live; still to do: replace hotlinked reference images with licensed assets in Supabase Storage and finish the returns/RMA + audit-log work in the roadmap. Security features (secret scanning, push protection, Dependabot security updates, private vulnerability reporting) are enabled on GitHub.
+- **Pre-launch checklist** — seeded demo credentials were rotated after the repo went public (legacy staff deactivated, JWT secrets rotated; seed scripts now read `DEMO_*_PASSWORD` from `.env.local` and need `ALLOW_DEMO_SEED=true`), `robots.ts`/`sitemap.ts` + structured data are live, and Wave 1 hardening is deployed (nonce CSP + security headers, request ids + sanitized errors, verified-purchase reviews, CodeQL, protected branches). Still to do: replace hotlinked reference images with licensed assets in Supabase Storage, rotate Vercel env secrets after the 26–28 Dec unauthorized commit incident (see `CHANGELOG.md`), and finish the returns/RMA + audit-log work in the roadmap. Security features (secret scanning, push protection, Dependabot security updates, private vulnerability reporting) are enabled on GitHub.
 
 ## Roadmap
 
@@ -411,7 +413,7 @@ pnpm --filter @rigbd/api seed:team     # idempotent demo manager + staff seed
 
 | Horizon | Focus |
 |---|---|
-| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening, **invocation reduction** (Next Data Cache, CDN cache headers, static-ISR sitemap via lightweight product index), production-only Vercel deploys (previews disabled), **documentation overhaul** (architecture, blueprint, roadmap, demo script, data sources, prompt library) |
+| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening, **invocation reduction** (Next Data Cache, CDN cache headers, static-ISR sitemap via lightweight product index), production-only Vercel deploys (previews disabled), **documentation overhaul** (architecture, blueprint, roadmap, demo script, data sources, prompt library), **Wave 1 hardening** (nonce CSP + security headers, restricted image hosts, request ids + sanitized API errors, verified-purchase reviews, `ALLOW_DEMO_SEED` guard, CodeQL, protected `production`) |
 | 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, permissions map, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); CI integration + Playwright suites; trust pages + account center; Google Search Console submission, demo video + slides, portfolio pack, licensed image migration |
 | 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, observability, scale hardening |
 

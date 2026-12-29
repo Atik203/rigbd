@@ -25,6 +25,7 @@ import {
 import { NAV_GROUPS, buildNavGroups, categoryMeta } from "@/lib/catalog";
 import { formatBDT } from "@/lib/format";
 import { breadcrumbNode, graphJsonLd, jsonLdString, openGraphFor, twitterFor } from "@/lib/seo";
+import { getNonce } from "@/lib/server/nonce";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -78,6 +79,7 @@ function pageItems(page: number, total: number): Array<number | "gap"> {
 }
 
 export default async function CatalogPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const nonce = await getNonce();
   const params = await searchParams;
   const page = Math.max(1, Number(first(params.page) || "1") || 1);
   const sortRaw = first(params.sort);
@@ -226,6 +228,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
     <main>
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{
           __html: jsonLdString(
             graphJsonLd([

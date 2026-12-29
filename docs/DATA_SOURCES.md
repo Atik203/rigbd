@@ -111,13 +111,16 @@ Rules for future additions:
 
 ```bash
 # hosted Supabase only; apply migrations first (see README)
-pnpm seed                                    # idempotent catalog + demo accounts from DEMO_* env
+$env:ALLOW_DEMO_SEED='true'; pnpm seed      # idempotent catalog + demo accounts from DEMO_* env
 pnpm --filter @rigbd/api seed:merch         # banners and offers
-pnpm --filter @rigbd/api seed:team          # manager and staff demo accounts
+$env:ALLOW_DEMO_SEED='true'; pnpm --filter @rigbd/api seed:team   # manager and staff demo accounts
 ```
 
-- Seed scripts refuse to run without `DEMO_*_PASSWORD` values and lock legacy
-  `seller1..4` accounts inactive with random passwords.
+(bash: prefix the guarded commands with `ALLOW_DEMO_SEED=true`.)
+
+- `seed` and `seed:team` refuse to run unless `ALLOW_DEMO_SEED=true` is set
+  explicitly for that command, and without `DEMO_*_PASSWORD` values; they lock
+  legacy `seller1..4` accounts inactive with random passwords.
 - The catalog seed reads `research/raw/seed_catalog_v3.json`; research scripts
   in `scripts/research/` document collection and curation and are not used at
   runtime.

@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   verify:
-    name: Typecheck · Lint · Test · Build
+    # Stable context name used by branch protection (`typecheck-build`).
+    name: typecheck-build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

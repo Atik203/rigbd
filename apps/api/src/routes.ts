@@ -21,6 +21,7 @@ import {
   type FacetRow,
 } from "./catalog-facets";
 import { getDb } from "./db";
+import { requestIdOf } from "./http";
 import {
   cancelStripePaymentIntent,
   confirmOrderPaid,
@@ -697,19 +698,45 @@ export function registerRoutes(app: Express): void {
     const input = parse(reviewSchema, req.body);
     const [product] = await sql`select id from products where id = ${req.params.id} and is_active = true and approval_status = 'approved'`;
     if (!product) return fail(res, 404, "NOT_FOUND", "Product not found");
-    const [review] = await sql.begin(async (tx) => {
-      const inserted = await tx`
-        insert into reviews (product_id, user_id, rating, comment)
-        values (${req.params.id}, ${req.user!.id}, ${input.rating}, ${input.comment ?? null})
-        returning *`;
-      await tx`
-        update products set
-          rating_avg = (select coalesce(avg(rating), 0) from reviews where product_id = ${req.params.id}),
-          rating_count = (select count(*)::int from reviews where product_id = ${req.params.id})
-        where id = ${req.params.id}`;
-      return inserted;
-    });
-    ok(res, { review }, 201);
+    // Verified-purchase gate: only a customer with a delivered, non-refunded shipment can review.
+    const [bought] = await sql`
+      select oi.id
+      from order_items oi
+      join orders o on o.id = oi.order_id
+      join sub_orders so on so.id = oi.sub_order_id
+      where oi.product_id = ${req.params.id}
+        and o.user_id = ${req.user!.id}
+        and so.status = 'delivered'
+        and o.payment_status <> 'refunded'
+      order by oi.created_at desc
+      limit 1`;
+    if (!bought) {
+      return fail(res, 403, "PURCHASE_REQUIRED", "Only customers with a delivered order for this product can write a review.");
+    }
+    const [existing] = await sql`
+      select id from reviews where product_id = ${req.params.id} and user_id = ${req.user!.id} limit 1`;
+    if (existing) return fail(res, 409, "REVIEW_EXISTS", "You have already reviewed this product.");
+    try {
+      const [review] = await sql.begin(async (tx) => {
+        const inserted = await tx`
+          insert into reviews (product_id, user_id, order_item_id, rating, comment)
+          values (${req.params.id}, ${req.user!.id}, ${bought.id}, ${input.rating}, ${input.comment ?? null})
+          returning *`;
+        await tx`
+          update products set
+            rating_avg = (select coalesce(avg(rating), 0) from reviews where product_id = ${req.params.id}),
+            rating_count = (select count(*)::int from reviews where product_id = ${req.params.id})
+          where id = ${req.params.id}`;
+        return inserted;
+      });
+      ok(res, { review }, 201);
+    } catch (err) {
+      // Unique (product_id, user_id) index closes the race between two parallel submissions.
+      if ((err as { code?: string }).code === "23505") {
+        return fail(res, 409, "REVIEW_EXISTS", "You have already reviewed this product.");
+      }
+      throw err;
+    }
   }));
 
   // ------------------------------------------------------------ admin: team & roles
@@ -1123,7 +1150,8 @@ export function registerRoutes(app: Express): void {
     try {
       payment = await createPaymentIntent({ id: order.id, orderNumber, total });
     } catch (err) {
-      return fail(res, 502, "PAYMENT_FAILED", `Order ${orderNumber} created (${order.id}) but payment could not be initiated: ${(err as Error).message}`);
+      console.error(`[${requestIdOf(res)}] payment intent creation failed for order ${order.id}:`, (err as Error).message);
+      return fail(res, 502, "PAYMENT_FAILED", `Order ${orderNumber} was created but payment could not be started. Please try again from the order page.`);
     }
     ok(res, { order: await loadOrder(order.id), payment }, 201);
   }));
@@ -1247,7 +1275,8 @@ export function registerRoutes(app: Express): void {
       try {
         await refundStripePayment((existing.payment_ref as string | null) ?? null);
       } catch (err) {
-        return fail(res, 502, "REFUND_FAILED", `Could not refund the payment: ${(err as Error).message}`);
+        console.error(`[${requestIdOf(res)}] refund failed for order ${existing.id}:`, (err as Error).message);
+        return fail(res, 502, "REFUND_FAILED", "Could not refund the payment, so the order was not cancelled. Please try again.");
       }
     }
     await sql.begin(async (tx) => {

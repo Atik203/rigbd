@@ -44,7 +44,7 @@ changes take effect immediately. Legacy `seller` accounts were mapped to
 |---|---|---|---|
 | Accounts | Register/login, Google OAuth, profile, addresses, session | ✅ | Real Google sign-in linked in production; password reset/change and login rate limits pending |
 | Catalog | 20 departments, 1,655 SKUs, search, category-aware facets, sort, suggestions | ✅ | URL-driven facet sidebar + mobile drawer; search is `ILIKE` |
-| Product pages | Gallery, offer pricing, grouped specs, Stylised Spec Bench (GPU/monitor), reviews, compare, related | ✅ | Review moderation and verified-purchase gating pending |
+| Product pages | Gallery, offer pricing, grouped specs, Stylised Spec Bench (GPU/monitor), verified-purchase reviews (one per user/product), compare, related | ✅ | Review moderation pending |
 | Cart | Server cart, quantity/stock caps, live badge, delivery zone | ✅ | Remove has no undo |
 | Checkout & payments | Checkout v2, saved/new address, zone fee, COD or Stripe card, signed webhook, reconcile, Pay-now, refund/cancel | ✅ | 3DS states, checkout idempotency, returns/RMA and partial refunds pending |
 | Orders | List + detail v2, step timeline, tracking, COD summary, cancel, buy again, PDF invoice | ✅ | Dated events, pagination/search, packing slip, N+1 fix pending |
@@ -157,7 +157,7 @@ modes and decisions — is in **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 | Problem relevance | Real local pain (PC compatibility, budget, COD); clear user and outcome | ✅ |
 | Prompt engineering quality | Versioned intent prompt (v1 → v2): strict schema, EN/BN/Banglish normalisation, budget bounds, avoid-brands, injection resistance, 30-scenario evaluation; [prompt log + enhanced prompt library](PROMPTS.md) turns short owner asks into expert-level prompts with outcomes | ✅ |
 | Workflow design | AI extraction → human confirmation → deterministic builder → RigCheck → human swap → cart; guided form and manual builder need no AI | ✅ |
-| Testing | 46 unit tests (RigCheck C1–C12, builder, catalog facets, OAuth, mock eval gate), API suite 39 checks, Playwright E2E (builder 46, catalog 37, auth/toasts/SEO), production checks | ✅ local; CI integration/E2E pending |
+| Testing | 50 unit tests (RigCheck C1–C12, builder, catalog facets, OAuth, API error boundary/request ids, mock eval gate), API suite 39 checks, Playwright E2E (builder 46, catalog 37, auth/toasts/SEO), production checks, CodeQL | ✅ local; CI integration/E2E pending |
 | Output evaluation | Automated per-prompt metrics table with accuracy, F1, schema validity, latency and tokens — [ai-evaluation.md](ai-evaluation.md) | ✅ |
 | Documentation | README, blueprint, architecture, roadmap, AI evaluation, prompt log + library, demo script, data sources, changelog | ✅ docs; slides/video pending |
 | Responsible AI use | Data minimisation, strict schema + Zod, rate limits, timeout, telemetry, human-in-the-loop, no invented products, injection resistance | ✅ |
@@ -168,16 +168,18 @@ modes and decisions — is in **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 | Check | Current state |
 |---|---|
 | Static checks | `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm build` pass |
-| Unit tests | **46** on Vitest 5.1.2: RigCheck/builder 27, catalog facets 14, Google OAuth helpers 4, mock eval gate |
-| CI | `.github/workflows/ci.yml`: install → typecheck → lint → test → build on `main` and `production`; 0 open Dependabot alerts |
+| Unit tests | **50** on Vitest 5.1.2: RigCheck/builder 27, catalog facets 14, Google OAuth helpers 4, API error boundary/request ids 4, mock eval gate |
+| CI | `.github/workflows/ci.yml`: install → typecheck → lint → test → build on `main` and `production`; `.github/workflows/codeql.yml` CodeQL `security-extended`; both branches protected (`production`: no force-push/deletion, enforced admins); 0 open Dependabot alerts |
 | Integration & E2E | API suite 39/39, Playwright builder 46/46, catalog 37 checks, auth/toasts/SEO checks — run locally, not yet committed to CI |
 | Real-model eval | `gpt-6-luna` v2, 30/30 scenarios — see [ai-evaluation.md](ai-evaluation.md) |
-| Production checks | SEO 27/27, security 15/15, cache 19/19 (sitemap PRERENDER→HIT, API sitemap index CDN HIT, old passwords 401, new sessions on rotated JWT) |
-| Security posture | Secret scanning + push protection, Dependabot security updates, private vulnerability reporting, rotated demo credentials/JWT secrets, env-only seeds |
+| Production checks | SEO 27/27, security 15/15, cache 19/19 (sitemap PRERENDER→HIT, API sitemap index CDN HIT, old passwords 401, new sessions on rotated JWT); Wave 1: nonce CSP + security headers live, 0 CSP violations in browser checks, Stripe Payment Element renders under policy |
+| Security posture | Nonce CSP + security headers, restricted `next/image` hosts, `x-request-id` + sanitized 5xx, verified-purchase reviews (unique index), `ALLOW_DEMO_SEED` guard, secret scanning + push protection, Dependabot updates, CodeQL, private vulnerability reporting, protected branches, rotated demo credentials/JWT secrets |
 
 **Known verification gaps:** API integration and Playwright suites are not
 committed to CI; no automated accessibility/Lighthouse budgets; no error
-tracking/alerting; 30-day Vercel usage reporting requires a Pro plan.
+tracking/alerting; 30-day Vercel usage reporting requires a Pro plan; Vercel
+API env secrets need rotation after the 26–28 Dec unauthorized-commit incident
+(see `CHANGELOG.md`).
 
 ## 9. Scorecard
 
@@ -196,10 +198,10 @@ tracking/alerting; 30-day Vercel usage reporting requires a Pro plan.
 | Manual PC Builder | 90% | 8 slots, chooser, RigCheck, drafts, share/remix, My builds |
 | AI evaluation & guardrails | 88% | 30/30 v2 eval, mock gate, limits; cost/model comparison light |
 | Messaging / realtime | 5% | Tables only |
-| Testing & CI | 60% | 46 unit tests + CI; integration/E2E committed to CI pending |
+| Testing & CI | 60% | 50 unit tests + CI + CodeQL; integration/E2E committed to CI pending |
 | Docs & deliverables | 72% | Architecture, blueprint, roadmap, demo script, data sources, prompt library; slides/video/portfolio pack pending |
 | Images & licensing | 20% | 1,610 hotlinks, 0 stored, 45 missing |
-| Deployment, caching & ops | 92% | Production-only deploys, previews off, Data Cache + CDN headers, sitemap ISR; observability/Sentry and single home payload pending |
+| Deployment, caching & ops | 92% | Production-only deploys, previews off, CSP/headers, Data Cache + CDN headers, sitemap ISR, protected branches; observability/Sentry, secret rotation and single home payload pending |
 
 **Weighted completion ~85%** of blueprint scope; the plain average of the 17
 rows is ~77% because messaging and image licensing are intentionally deferred.
@@ -213,7 +215,8 @@ Full gap list and priorities: **[ROADMAP.md](../ROADMAP.md)**.
 | AI misreads budget/use or is injected | Strict schema + Zod, sanity bounds, user confirmation, guided fallback, 30-scenario eval, injection cases | ✅ |
 | AI cost or outage | One short call, rate limits, 25 s timeout, mock/guided fallback | ✅ |
 | Payment staleness or bad webhook | Fail-closed provider, signature + order/amount/currency checks, reconcile + polling, real refunds | ✅ core; failed/refunded events + dedupe pending |
-| Public repo leaks credentials | Rotated passwords/JWT secrets, env-only seeds, secret scanning + push protection, Dependabot clean | ✅; `ALLOW_DEMO_SEED` guard pending |
+| Public repo leaks credentials | Rotated passwords/JWT secrets, env-only seeds requiring `ALLOW_DEMO_SEED=true`, secret scanning + push protection, Dependabot clean, protected `production` (no force-push), 14 unauthorized deployments purged after the 26–28 Dec incident | ✅ core; rotate Vercel API env secrets now |
+| XSS / clickjacking / header gaps | Per-request nonce CSP (`proxy.ts`), nosniff + frame/referrer/permissions headers, restricted `next/image` hosts, sanitized 5xx + request ids | ✅ |
 | Serverless invocation overrun | Next Data Cache, CDN cache headers, static ISR sitemap (no per-request paging) | ✅ implemented; monitor next cycle |
 | Pooler throughput (`max: 1`) | Serialized query queue; N+1 fixes and pagination on roadmap | 🟡 |
 | Images blocked or unlicensed | Branded fallback; migrate to licensed Supabase Storage assets | ⛔ roadmap |

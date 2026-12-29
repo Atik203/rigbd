@@ -62,6 +62,7 @@ relevant local/production checks; report exact numbers and any failures.
 | 2026-12-25 | Audit every repository markdown document against the live build; correct anything stale (test counts, OAuth status, roadmap P0 items, blueprint scorecard, AGENTS state/repo map, CONTRIBUTING/SECURITY notes) and add an **Enhanced prompt library** to `docs/PROMPTS.md` that rewrites the owner's short project asks as expert-level reusable prompts with outcomes; then verify the docs are consistent and push. | README, ROADMAP, `docs/PROJECT_BLUEPRINT.md`, AGENTS, CONTRIBUTING, SECURITY, CHANGELOG and `docs/PROMPTS.md` synced; broken prompt-log table fixed; expert-refine workflow + 13-prompt library added; `pnpm typecheck`, lint, 46 tests and build pass; committed and pushed to `production` + `main`. |
 | 2026-12-25 | Cut `rigbd-api` serverless invocations: audit why the project is at ~57k/100k Hobby invocations, add a Next Data Cache helper (`apiServerCached`) for public SSR reads, add a lightweight `GET /api/v1/products/sitemap` index so `/sitemap.xml` becomes prerendered hourly ISR instead of 18 API calls per request, send `Cache-Control: public, s-maxage, stale-while-revalidate` on public API GETs, keep auth/404 responses uncached, verify locally, document and deploy. | `○ /sitemap.xml 1h` in build with 1,679 URLs (1,655 products + 20 departments + 4 static); `/products/sitemap` 1,655 unique rows; API stopped after warm → home/catalog/PDP/sitemap still 200 from Data Cache; public routes carry `Cache-Control`, `/cart` 401 + missing product 404 do not; 46/46 tests, typecheck/lint/build pass; deployed and production-verified. |
 | 2026-12-25 | Rewrite and upgrade the documentation set as a senior engineer: create `docs/ARCHITECTURE.md`, `docs/DEMO_SCRIPT.md`, `docs/DATA_SOURCES.md`; rebuild `ROADMAP.md`, `docs/PROJECT_BLUEPRINT.md` and `AGENTS.md` to be concise, accurate and jargon-free; align the completion scorecard across README/ROADMAP/blueprint (~85%), update the README docs index, CHANGELOG and this prompt library; verify claims against code and live numbers, then push and deploy. | `ARCHITECTURE.md` (new, as-built), `DEMO_SCRIPT.md` (new, 3-min script), `DATA_SOURCES.md` (new, provenance + policy); `ROADMAP.md` 42 KB → 15 KB, `PROJECT_BLUEPRINT.md` 54 KB → 17 KB, `AGENTS.md` 22 KB → 14 KB; scorecard unified at ~85% weighted / ~77% unweighted; README docs index updated; 15-prompt library; 46/46 tests, typecheck, lint and build pass; committed and pushed. |
+| 2026-12-30 | Execute Wave 1 security hardening from the senior audit: nonce CSP + security headers for Next.js without breaking Data Cache/ISR, restrict `next/image` hosts, API request ids + sanitized 5xx errors, verified-purchase review guard + unique index, `ALLOW_DEMO_SEED` guard, CodeQL workflow, production branch protection. Mid-task, `origin/production` was found rewritten (26–28 Dec) with obfuscated build-time code; restore clean `e7a44b2`, purge the 14 compromised Vercel deployments, close PR #15, delete its branch, then verify in a real browser (including Stripe Payment Element), ship through a PR to `production` (required `typecheck-build` check), merge, fast-forward `main`, and smoke-check production. | `apps/web/proxy.ts` + headers in `next.config.ts`; inline theme/JSON-LD nonces via `getNonce()`; `images.remotePatterns` narrowed to 7 retailer hosts + `*.supabase.co`; `apps/api/src/http.ts` + `errorHandler` request ids; `20261230120000_review_integrity.sql` applied (403 `PURCHASE_REQUIRED`, 409 `REVIEW_EXISTS`); `seed`/`seed:team` refuse without `ALLOW_DEMO_SEED=true`; `.github/workflows/codeql.yml`; `production` protected (no force-push/deletion, enforce admins); incident: 14 Vercel deployments deleted, PR #15 closed/branch deleted, clean `e7a44b2` redeployed live, 0 CSP violations across 8 pages × 2 viewports, Stripe Payment Element renders, 50/50 tests, lint/typecheck/build green, sitemap still `○ /sitemap.xml 1h`. |
 
 ## Product prompts (shipped in the app)
 
@@ -685,6 +686,69 @@ invented status. Report what changed and the evidence.
 ```
 
 **Outcome:** `docs/ARCHITECTURE.md` (new), `docs/DEMO_SCRIPT.md` (new), `docs/DATA_SOURCES.md` (new); `ROADMAP.md` cut from ~42 KB to ~15 KB, `docs/PROJECT_BLUEPRINT.md` from ~54 KB to ~17 KB, `AGENTS.md` from ~22 KB to ~14 KB; one scorecard (~85% weighted, ~77% unweighted) shared by README, ROADMAP and blueprint; README docs index and architecture pointer updated; prompt library now 15 entries; markdown links and stale-claim checks clean; tests, typecheck, lint and build pass; pushed to `production` + `main`, CI green, production deployments verified.
+
+### 16. Security hardening - Wave 1 (frontend, backend, supply chain)
+
+**Short ask (owner):** "As Senior Frontend and Backend Full Stack engineer and security engineer can you check based on our blueprint and roadmap what remains? we need to do? Design, etc?" - then: "Yes do the wave 1 ... and then push."
+
+**Expert-refined prompt:**
+
+```text
+You are a senior full-stack and application security engineer working on
+RigBd (Next.js 16 web on Vercel, Express API on Vercel sin1, hosted Supabase,
+Stripe test mode). Execute Wave 1 from the verified gap audit, keeping the
+existing caching, ISR and auth behaviour intact.
+
+1. Web security headers without breaking caching:
+   - Add a per-request nonce Content-Security-Policy using the Next 16 proxy
+     convention (apps/web/proxy.ts): nonce + 'strict-dynamic' scripts, Stripe.js
+     allowed for checkout, frame/connect Stripe, frame-ancestors 'none',
+     object-src 'none', base-uri 'self', upgrade-insecure-requests in prod only.
+     Exclude /api, _next/*, robots.txt, sitemap.xml and static files from the
+     matcher; keep /sitemap.xml static hourly ISR.
+   - Globally set X-Content-Type-Options: nosniff, X-Frame-Options: DENY,
+     Referrer-Policy: strict-origin-when-cross-origin, a valid Permissions-Policy
+     (camera, microphone, geolocation only).
+   - Pass the nonce to the inline theme bootstrap in app/layout.tsx and to every
+     JSON-LD script via a small lib/server/nonce.ts helper.
+2. Restrict next/image remotePatterns from "**" to the 7 catalog image hosts
+   (www.startech.com.bd, gadgetnovabd.com, www.techlandbd.com, www.ryans.com,
+   vibegaming.com.bd, techdiversitybd.com, ggezgadgets.com) + *.supabase.co.
+3. API error boundary:
+   - Generate a UUID per request, echo x-request-id, expose it to handlers.
+   - Return generic 500 { code: "INTERNAL_ERROR", message, requestId } and log
+     details with the request id; keep intentional 4xx apiError messages with
+     requestId; map Zod errors to 400.
+   - Disable x-powered-by, set express.json limit 100kb, and stop webhook
+     signature, payment-start and refund failures from echoing provider text.
+   - Add unit tests for the error handler.
+4. Reviews: require a delivered, non-refunded order item for the product (403
+   PURCHASE_REQUIRED), record order_item_id, allow one review per user/product
+   (409 REVIEW_EXISTS) and add a migration with a unique (product_id, user_id)
+   index. Check duplicates and apply to the hosted DB, reporting the result.
+5. Seeds: seed and seed:team must refuse to run unless ALLOW_DEMO_SEED=true is
+   set for that command; document the flag in .env.example and the runbooks.
+6. Supply chain: add a CodeQL workflow (javascript-typescript,
+   security-extended) for push/PR/weekly; protect production (required
+   typecheck-build, no force-push, no deletion, enforced for admins).
+7. Verify in a real browser (local production build): 8 pages x 1280/375 px,
+   zero CSP violations, nonce on every server-rendered script, no horizontal
+   overflow, theme toggle works, Stripe Payment Element renders under the policy
+   on an unpaid order; API returns x-request-id, 500s are sanitized, a non-buyer
+   review returns 403, seeds refuse without the flag; typecheck, lint, tests
+   (50+) and build pass with sitemap still static ISR.
+8. If you find evidence of unauthorized repository or deployment changes while
+   working, stop feature work: preserve evidence, restore clean production,
+   remove compromised deployments/branches/PRs, protect the branch, and report
+   exactly what was exposed and which secrets must be rotated.
+9. Update CHANGELOG, ROADMAP, ARCHITECTURE, PROJECT_BLUEPRINT, AGENTS, README,
+   DATA_SOURCES and this prompt library; commit in focused commits, push
+   via PR to production (required typecheck-build check), merge, fast-forward
+   main (production:main), wait for CI + CodeQL + Vercel Ready, and run
+   production smoke checks (headers/CSP, sitemap 1,679, cache, SEO, security).
+```
+
+**Outcome:** `apps/web/proxy.ts` (nonce CSP) + security headers and 7-host `next/image` allowlist in `next.config.ts`; theme + 4 JSON-LD blocks carry the nonce (`lib/server/nonce.ts`); `apps/api/src/http.ts` + sanitized `errorHandler` with 4 new tests (50/50); `20261230120000_review_integrity.sql` applied and review guard live (403/409); `seed`/`seed:team` refuse without `ALLOW_DEMO_SEED=true`; CodeQL workflow; `production` protected. An unauthorized rewrite of `production` and Dependabot PR #15 (26–28 Dec) was found and removed: clean `e7a44b2` restored, 14 compromised Vercel deployments deleted, PR #15 closed and branch deleted, live site verified clean; secret-rotation list recorded. Browser check: 0 CSP violations across 8 pages × 2 viewports, Stripe Payment Element renders; build keeps `○ /sitemap.xml 1h`; deployed and production-verified.
 
 ## Rules for this log
 

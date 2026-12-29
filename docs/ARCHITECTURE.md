@@ -51,6 +51,8 @@ flowchart LR
 | Public data | `apiServerCached(path, { revalidate })` in `lib/api.ts` → Next Data Cache (`next: { revalidate }`) for 30–300 s |
 | Private data | `apiServer()` (`cache: "no-store"`) for session, cart, orders, admin, private builds |
 | Browser API calls | `apiClient()` to same-origin `/api/v1/*`; `next.config.ts` rewrites to `API_INTERNAL_URL` |
+| Security headers & CSP | `apps/web/proxy.ts` (Next 16 proxy convention) issues a per-request nonce CSP for HTML: `script-src` nonce + `strict-dynamic` + Stripe.js (dev adds `unsafe-eval`), `frame-src`/`connect-src` Stripe, `frame-ancestors 'none'`, `object-src 'none'`. The matcher skips `/api`, `_next/*`, `robots.txt`, `sitemap.xml` and static files, so static ISR caching is unaffected. `next.config.ts` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` and `Permissions-Policy` globally. Inline scripts carry the nonce: theme bootstrap in `app/layout.tsx`, JSON-LD via `getNonce()` (`lib/server/nonce.ts`). |
+| Images | `next/image` optimises only the 7 retailer hosts in `PRODUCT_IMAGE_HOSTS` (`www.startech.com.bd`, `gadgetnovabd.com`, `www.techlandbd.com`, `www.ryans.com`, `vibegaming.com.bd`, `techdiversitybd.com`, `ggezgadgets.com`) plus `*.supabase.co` for future licensed assets; CSP `img-src` allows `https:` for the same reference photos |
 | Public routes | `/`, `/catalog`, `/products/[slug]`, `/pc-builder`, `/build-advisor`, `/build/[slug]`, `/login`, `/register` |
 | Private routes | `/cart`, `/checkout`, `/orders`, `/orders/[id]`, `/account/builds`, `/admin/*` |
 | SEO | `app/robots.ts` (static), `app/sitemap.ts` (static ISR, hourly, 1,679 URLs), `lib/seo.ts` (canonical, OG/Twitter, JSON-LD builders), noindex layouts for auth/cart/checkout/orders/account/admin |
@@ -71,6 +73,8 @@ rewritten to `/api`).
 | Module | Responsibility |
 |---|---|
 | `routes.ts` | Versioned REST endpoints under `/api/v1` — auth, profile/addresses, catalog, facets, cart, checkout, orders, builds, admin; `ok()` / `fail()` envelope, Zod validation, `cachePublic()` helper |
+| `http.ts` | `requestContext` middleware: generates a UUID per request, echoes it as `x-request-id`, exposes `requestIdOf(res)` for logs/errors |
+| `index.ts` | `x-powered-by` off, request context, helmet, strict CORS, Stripe webhook (raw body), `express.json({ limit: "100kb" })`, `errorHandler` |
 | `auth.ts` | bcrypt hashing (cost 12), JWT issue/verify, httpOnly cookie, `requireAuth` / `requireRole` (reloads `role` + `is_active` from DB every request) |
 | `google-oauth.ts` | Authorization Code flow helpers: signed state JWT (10 min), nonce cookie, redirect URI, safe `next` path |
 | `db.ts` | postgres.js client (`max: 1`) + `serializeSql()` queue for Supavisor's transaction pooler |
@@ -81,11 +85,17 @@ rewritten to `/api`).
 | `ai/eval.ts` | 30-scenario intent-extraction evaluation; writes `docs/ai-evaluation.md` |
 | `payments.ts` | Stripe PaymentIntent create/resume, signed webhook, reconcile, refund/cancel, mock provider; production fails closed |
 | `invoice.ts` | A4 PDF invoice with `pdf-lib` (amounts labelled `BDT`) |
-| `seed/*` | Catalog seed, merch seed, team seed, cleanup scripts — passwords read from `DEMO_*_PASSWORD` env |
+| `seed/*` | Catalog seed, merch seed, team seed, cleanup scripts — passwords read from `DEMO_*_PASSWORD` env; `seed` and `seed:team` call `assertDemoSeedAllowed()` (`guard.ts`) and refuse unless `ALLOW_DEMO_SEED=true` |
 
 All responses use `{ "ok": true, "data": … }` or
-`{ "ok": false, "error": { "code", "message" } }`. Error handlers do not leak
-raw database or Stripe messages.
+`{ "ok": false, "error": { "code", "message" } }` and carry `x-request-id`.
+`errorHandler` maps Zod failures to 400 `VALIDATION_ERROR`, keeps intentional
+4xx `apiError` messages (with `requestId`), and for any other error logs
+`[requestId] request failed` plus the full error server-side (never
+interpolating the user-controlled method/path into the log format string) while
+returning a generic 500 `INTERNAL_ERROR` with `requestId`. Raw database, Stripe or provider
+messages never reach clients (webhook signature errors, payment-start and
+refund failures are logged with the request id and returned as generic text).
 
 ### 2.3 Database (`supabase/migrations`)
 
@@ -100,6 +110,7 @@ Hosted Supabase Postgres. Row Level Security is enabled with no public policies
 | `20261223140000_delivery_zones_cod.sql` | Order delivery zone and payment method / COD fields |
 | `20261223160000_builder_v2.sql` | `builds.source`, `builds.pinned_product_id`, `ai_runs.user_id` |
 | `20261223180000_google_oauth.sql` | Nullable `users.google_id` with unique index |
+| `20261230120000_review_integrity.sql` | Unique `(product_id, user_id)` index `reviews_product_user_uidx` — one review per customer per product |
 
 **Pooler constraint.** The API connects through Supabase's transaction pooler
 with `max: 1` and a serialized query queue (`serializeSql()`). Keep this
@@ -146,6 +157,12 @@ indexable.
   with a sticky desktop sidebar and a mobile slide-over drawer.
 - `GET /products/sitemap` returns `{ slug, updated_at }` for all active,
   approved products in one call (registered before `/products/:slug`).
+- **Reviews** (`POST /products/:id/reviews`) are verified-purchase only: the
+  caller must own a `delivered`, non-refunded order item for the product
+  (`order_item_id` is recorded on the review), and the unique
+  `(product_id, user_id)` index plus API checks allow one review per customer
+  per product (403 `PURCHASE_REQUIRED`, 409 `REVIEW_EXISTS`). Rating aggregates
+  are recomputed in the same transaction.
 
 ### 3.3 Build Advisor (AI) and RigCheck
 
@@ -250,23 +267,46 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
 
 ## 5. Security model
 
-- **Secrets:** `.env.local` and Vercel env only; `.env.example` has
-  placeholders; seed scripts require `DEMO_*_PASSWORD` (no hardcoded
-  passwords); legacy `seller1..4` accounts are inactive with random passwords.
-- **Public repository:** secret scanning + push protection, Dependabot alerts
-  + automated security updates, private vulnerability reporting. After the
-  repo went public, production demo passwords and `JWT_SECRET` /
-  `JWT_REFRESH_SECRET` were rotated (23 Dec 2026) and old sessions invalidated.
+- **Secrets & seeds:** `.env.local` and Vercel env only; `.env.example` has
+  placeholders; seed scripts require `DEMO_*_PASSWORD` and `ALLOW_DEMO_SEED=true`
+  (no hardcoded passwords, no accidental production overwrite); legacy
+  `seller1..4` accounts are inactive with random passwords.
+- **Public repository & supply chain:** secret scanning + push protection,
+  Dependabot alerts + automated security updates, private vulnerability
+  reporting, CodeQL `security-extended` on pushes/PRs/weekly; both branches
+  protected — `production` requires `typecheck-build`, blocks force-push and
+  deletion, and is enforced for admins. After the repo went public, production
+  demo passwords and `JWT_SECRET` / `JWT_REFRESH_SECRET` were rotated
+  (23 Dec 2026) and old sessions invalidated.
+- **Web hardening (Wave 1, 30 Dec 2026):** per-request nonce CSP + security
+  headers (`proxy.ts`, `next.config.ts`); inline theme and JSON-LD scripts carry
+  the nonce; `next/image` is limited to the catalog's retailer hosts +
+  `*.supabase.co`. 403/404 images fall back to the branded placeholder.
+- **API hardening:** `x-request-id` on every response; 5xx bodies are generic
+  with a `requestId`; server logs keep the details; `x-powered-by` off; JSON
+  body limit 100 kb; the webhook and payment/refund failures never echo provider
+  messages.
 - **AuthZ:** DB-checked roles on every request; admin-only team APIs; ownership
   checks on orders, addresses and builds.
 - **Payments:** signature-verified webhook with amount/currency/order checks;
   fail-closed production provider; real refunds on paid cancellation.
 - **AI:** strict schema + Zod; no catalog access for the model; injection
   resistance in prompt v2 and evaluated; per-user limits and timeout.
-- **Known gaps:** no login/register rate limiting, no `ALLOW_DEMO_SEED` guard,
-  webhook handlers only for `payment_intent.succeeded` (no failed/refunded
-  events, no event-id dedupe), no audit log, no password reset, no alerting or
-  error tracking yet. See [ROADMAP.md](../ROADMAP.md).
+- **Reviews:** verified-purchase gate (delivered, non-refunded order item) and
+  unique `(product_id, user_id)`; moderation is still a roadmap item.
+- **Incident (30 Dec 2026):** an unauthorized rewrite of `production` (seven
+  force-pushed commits, 26–28 Dec) and a poisoned Dependabot branch carried
+  obfuscated build-time code (`init` scripts, modified `postcss.config.mjs`,
+  weakened `.gitignore`). The branch was reset to clean `e7a44b2`, the 14
+  compromised Vercel deployments were deleted, PR #15 and its branch were
+  closed/removed, both projects were redeployed clean, and `production` was
+  protected. **Follow-up:** rotate Vercel API env secrets that those builds
+  could read (tracked in ROADMAP §3.3).
+- **Known gaps:** no login/register/public-endpoint rate limiting beyond AI
+  extraction; no forgot/reset password; webhook handles only
+  `payment_intent.succeeded` (no failed/refunded events, no event-id dedupe);
+  no audit log, no alerting or error tracking yet; review moderation and
+  account center UI not built. See [ROADMAP.md](../ROADMAP.md).
 
 ## 6. Reliability and failure modes
 
@@ -286,9 +326,9 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
 | Web | Vercel project `rigbd-web` (root `apps/web`); `API_INTERNAL_URL` points at the API |
 | API | Vercel project `rigbd-api` (root `apps/api`, region `sin1`); custom alias `rigbd-api.vercel.app` |
 | Database | Hosted Supabase project; schema via `supabase db push --remote`; RLS on |
-| Branching | `production` deploys both projects; `main` is kept in sync for CI. **Preview deployments are disabled on both projects** (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches create no Vercel builds. |
-| CI | GitHub Actions: typecheck → web lint → 46 unit tests (Vitest 5.1.2) → production build, with concurrency cancellation |
-| Release check | Local `pnpm typecheck && pnpm lint && pnpm test && pnpm build`; push `production`, then `production:main`; wait for CI + Vercel Ready; run production smoke (SEO 27/27, security 15/15, cache 19/19) |
+| Branching | `production` deploys both projects; `main` mirrors it for CI. Releases merge via PR to `production` (required `typecheck-build` check), then `main` is fast-forwarded. **Preview deployments are disabled on both projects** (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches create no Vercel builds. Both branches are protected; `production` blocks force-push/deletion and enforces admins. |
+| CI | GitHub Actions: typecheck → web lint → 50 unit tests (Vitest 5.1.2) → production build, with concurrency cancellation; separate CodeQL workflow (`security-extended`, JS/TS) on push/PR/schedule |
+| Release check | Local `pnpm typecheck && pnpm lint && pnpm test && pnpm build`; PR to `production` (required `typecheck-build` CI + CodeQL), merge, fast-forward `main` with `git push origin production:main`; wait for Vercel Ready; run production smoke (headers/CSP, SEO 27/27, security 15/15, cache 19/19) |
 | Observability | Vercel logs; Hobby observability is limited to the last 30 minutes for function metrics and the 30-day usage API is Pro-only |
 
 ## 8. Key decisions
@@ -304,7 +344,8 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
 | SEO | Static robots, prerendered hourly ISR sitemap backed by one lightweight index | Full product coverage without per-request API cost |
 | Caching | Next Data Cache + Vercel CDN `s-maxage`/SWR for public GETs only | Cuts serverless invocations on bot/visitor traffic; bounded staleness ≤ 5 min for admin edits |
 | Vercel usage | Production-branch deploys only; previews disabled | Prior setup created ~30 preview builds per project in 14 days; only `production` should deploy |
-| Supply chain | Vitest 5.1.2, Dependabot grouped minor/patch, secret scanning + push protection | Zero open Dependabot alerts; changes verified by CI |
+| Supply chain | Vitest 5.1.2, Dependabot grouped minor/patch, secret scanning + push protection, CodeQL, protected `production` | Zero open Dependabot alerts; changes verified by CI + CodeQL; force-push rewriting blocked |
+| Web security | Per-request nonce CSP in `proxy.ts` + static headers in `next.config.ts`; strict image host allowlist | Lets pages stay dynamically rendered while keeping caching in Data Cache/CDN; inline scripts carry the nonce; Stripe Payment Element verified under the policy |
 
 ## 9. Related documents
 

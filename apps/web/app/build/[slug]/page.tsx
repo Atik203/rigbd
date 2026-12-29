@@ -22,6 +22,7 @@ import { apiServer, type BuildView } from "@/lib/api";
 import { SLOT_KEYS } from "@/lib/builder";
 import { formatBDT } from "@/lib/format";
 import { breadcrumbNode, graphJsonLd, jsonLdString, openGraphFor, twitterFor } from "@/lib/seo";
+import { getNonce } from "@/lib/server/nonce";
 import { cn } from "@/lib/utils";
 
 const getBuild = cache(async (slug: string): Promise<BuildView | null> => {
@@ -80,6 +81,7 @@ const CHECK_ICON = { pass: CheckCircle2, fail: XCircle, pending: CircleDashed, i
 const CHECK_CLASS = { pass: "text-success", fail: "text-destructive", pending: "text-muted-foreground", info: "text-primary-ink" } as const;
 
 export default async function PublicBuildPage({ params }: { params: Promise<{ slug: string }> }) {
+  const nonce = await getNonce();
   const { slug } = await params;
   const build = await getBuild(slug);
   if (!build) notFound();
@@ -107,6 +109,7 @@ export default async function PublicBuildPage({ params }: { params: Promise<{ sl
     <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{
           __html: jsonLdString(
             graphJsonLd([
