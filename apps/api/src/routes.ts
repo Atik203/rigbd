@@ -23,6 +23,7 @@ import {
 import { getDb } from "./db";
 import { requestIdOf } from "./http";
 import { recordOrderEvent } from "./order-events";
+import { returnRequestLimiter, teamOrderActionLimiter } from "./rate-limit";
 import {
   canReturnAction,
   defaultReturnRefund,
@@ -1700,7 +1701,7 @@ export function registerRoutes(app: Express): void {
   }
 
   // Customer requests a return for a delivered item.
-  app.post("/api/v1/orders/:id/returns", requireAuth, wrap(async (req, res) => {
+  app.post("/api/v1/orders/:id/returns", requireAuth, returnRequestLimiter, wrap(async (req, res) => {
     const input = parse(
       z.object({
         orderItemId: z.string().uuid(),
@@ -1761,7 +1762,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff queue of return requests.
-  app.get("/api/v1/admin/returns", requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+  app.get("/api/v1/admin/returns", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
     const allowed = ["requested", "approved", "rejected", "received", "refunded", "cancelled"];
     const status = typeof req.query.status === "string" && allowed.includes(req.query.status) ? req.query.status : null;
     const base = sql`
@@ -1780,7 +1781,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff processes a return: approve / reject / receive / refund / cancel.
-  app.patch("/api/v1/admin/returns/:id", requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+  app.patch("/api/v1/admin/returns/:id", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
     const input = parse(
       z.object({
         action: z.enum(["approve", "reject", "receive", "refund", "cancel"]),
@@ -1872,7 +1873,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff view of one order (buyer, internal events, returns, refunds).
-  app.get("/api/v1/admin/orders/:id", requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+  app.get("/api/v1/admin/orders/:id", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
     const order = await loadOrder(req.params.id, { events: true, includeInternal: true });
     if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");
     const [buyer] = (await sql`select id, name, email, phone from users where id = ${order.user_id}`) as unknown as DbRow[];
@@ -1880,7 +1881,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff partial (or full) refund without a return request; item-based amounts default to price × quantity.
-  app.post("/api/v1/admin/orders/:id/refunds", requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+  app.post("/api/v1/admin/orders/:id/refunds", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
     const input = parse(
       z.object({
         orderItemId: z.string().uuid().optional(),
@@ -1923,7 +1924,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Internal staff note on an order (visible to the team only).
-  app.post("/api/v1/admin/orders/:id/notes", requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+  app.post("/api/v1/admin/orders/:id/notes", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
     const input = parse(z.object({ note: z.string().trim().min(1).max(1000) }), req.body);
     const [order] = (await sql`select id from orders where id = ${req.params.id}`) as unknown as DbRow[];
     if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");

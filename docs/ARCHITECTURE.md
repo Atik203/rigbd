@@ -86,6 +86,7 @@ rewritten to `/api`).
 | `payments.ts` | Stripe PaymentIntent create/resume, signed webhook (`payment_intent.succeeded` / `payment_intent.payment_failed` / `charge.refunded`) with `webhook_events` dedupe, 10 s timeout + 1 retry, reconcile, full/partial refunds (`refundStripeAmount` with idempotency key), cancel, mock provider; production fails closed |
 | `order-events.ts` | `recordOrderEvent(db, …)` best-effort dated history writer (customer-visible or internal notes) used inside order transactions |
 | `orders-helpers.ts` | Pure helpers: return-workflow transitions, BDT rounding, refundable balance, over-refund check, default return refund (unit-tested) |
+| `rate-limit.ts` | `express-rate-limit` buckets keyed by signed-in user: 20 return requests / 10 min (`POST /orders/:id/returns`), 120 team order actions / min (`/admin/returns*`, `/admin/orders/:id*`); `429 RATE_LIMITED` + `RateLimit-*` / `Retry-After` headers |
 | `invoice.ts` | A4 PDF invoice with `pdf-lib` (amounts labelled `BDT`) |
 | `seed/*` | Catalog seed, merch seed, team seed, cleanup scripts — passwords read from `DEMO_*_PASSWORD` env; `seed` and `seed:team` call `assertDemoSeedAllowed()` (`guard.ts`) and refuse unless `ALLOW_DEMO_SEED=true` |
 
@@ -364,11 +365,16 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
   and reconciled synchronously on return; refunds are validated against the
   ledger balance before any provider call; order timelines record who did what;
   internal staff notes never reach customer responses.
+- **Rate limiting:** AI extraction is DB-backed per user (10 / 10 min, 60 / day);
+  the Wave 2A customer return and team order/returns/refund/notes endpoints use
+  `express-rate-limit` per account (in-memory per serverless instance, 20 return
+  requests / 10 min, 120 team actions / min).
 - **Known gaps:** no login/register/public-endpoint rate limiting beyond AI
-  extraction; no forgot/reset password; no audit log for admin/team mutations
-  (order events cover order history only); no alerting or error tracking yet;
-  admin order-detail UI, review moderation and account center UI not built.
-  See [ROADMAP.md](../ROADMAP.md).
+  extraction and the Wave 2A return/refund endpoints (a shared store is still
+  needed for strict global limits); no forgot/reset password; no audit log for
+  admin/team mutations (order events cover order history only); no alerting or
+  error tracking yet; admin order-detail UI, review moderation and account
+  center UI not built. See [ROADMAP.md](../ROADMAP.md).
 
 ## 6. Reliability and failure modes
 

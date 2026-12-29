@@ -88,7 +88,7 @@ scorecard below is ~78% — messaging and image licensing are deliberately defer
 | Caching follow-ups | Collapse the 8 home calls into one cached home payload; cache tags / invalidation on admin writes; paginate admin lists | P1 · M |
 | Observability | Structured request logs with request ids, Sentry (or equivalent), Web Analytics, uptime checks; move web functions to `sin1` | P1 · M |
 | Launch tasks | Submit sitemap in Google Search Console (`NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`), GitHub social preview, rotate Vercel API env secrets exposed during the 26–28 Dec incident (`DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `OPENAI_API_KEY`) | P1 · S |
-| Quality gates | axe accessibility + Lighthouse budgets in CI, public-endpoint rate limiting (AI-only today) | P2 · M |
+| Quality gates | axe accessibility + Lighthouse budgets in CI, public-endpoint rate limiting (AI + Wave 2A return/refund/notes routes only today) | P2 · M |
 
 ### 3.4 Later — growth & scale (Sprint 5)
 
