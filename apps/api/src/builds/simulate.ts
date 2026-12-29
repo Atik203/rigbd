@@ -51,7 +51,7 @@ async function main(): Promise<void> {
       const r = buildPC(catalog, it);
       console.log(`\n== ${label} → total ৳${r.total.toLocaleString("en-IN")} ${r.warnings.length ? "| WARN: " + r.warnings.join(" / ") : ""}`);
       for (const [cat, p] of Object.entries(r.items)) {
-        if (!p) continue;
+        if (!p || Array.isArray(p)) continue;
         console.log(`   ${cat.padEnd(14)} ৳${String(p.price).padStart(8)}  ${p.name.slice(0, 62)}  [${p.brand ?? ""}]`);
       }
     } catch (e) {
