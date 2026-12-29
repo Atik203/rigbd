@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Hind_Siliguri, Rajdhani, Saira_Condensed } from "next/font/google";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 
 import { HideOnAdmin } from "@/components/site-chrome-visibility";
@@ -93,11 +94,14 @@ export const viewport: Viewport = {
 
 const themeInit = `(function(){try{var t=localStorage.getItem("rigbd-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var el=document.documentElement;el.classList.toggle("dark",d);el.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#071a13":"#f2f4f1");}catch(e){}})();`;
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // CSP nonce injected per request by proxy.ts; inline scripts must carry it.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html lang="en" suppressHydrationWarning className={`${saira.variable} ${hind.variable} ${rajdhani.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body className="flex min-h-screen flex-col bg-background font-sans text-foreground antialiased">
         <a

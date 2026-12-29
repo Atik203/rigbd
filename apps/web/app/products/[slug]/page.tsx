@@ -44,6 +44,7 @@ import {
   openGraphFor,
   twitterFor,
 } from "@/lib/seo";
+import { getNonce } from "@/lib/server/nonce";
 import { cn } from "@/lib/utils";
 
 const COMPONENT_SLUGS = new Set(["processor", "motherboard", "ram", "graphics-card", "storage", "psu", "case", "cooler"]);
@@ -102,6 +103,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
+  const nonce = await getNonce();
   const { slug } = await params;
   let data: ProductDetailResult | null = null;
   try {
@@ -187,7 +189,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   return (
     <main className="pb-24 lg:pb-8">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
+      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
 
       <div className="container-page pt-4 sm:pt-6">
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

@@ -22,6 +22,7 @@ import {
   type ProductsResult,
 } from "@/lib/api";
 import { categoryMeta } from "@/lib/catalog";
+import { getNonce } from "@/lib/server/nonce";
 import {
   DEFAULT_DESCRIPTION,
   DEFAULT_TITLE,
@@ -120,6 +121,7 @@ const PROMO_THEME: Record<Banner["theme"], string> = {
 };
 
 export default async function HomePage() {
+  const nonce = await getNonce();
   // Public data is cached in Next's Data Cache (60-300 s): one API call per URL per
   // window instead of 8-9 invocations on every SSR render / crawler hit.
   const [merchRes, catsRes, brandsRes, topRes, newRes, budgetRes, gpuRes, laptopRes] = await Promise.allSettled([
@@ -163,6 +165,7 @@ export default async function HomePage() {
     <main>
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: jsonLdString(graphJsonLd([organizationNode(), websiteNode()])) }}
       />
       <HomeHero banners={heroBanners} counts={counts} visual={<HeroBoardStage />} />
