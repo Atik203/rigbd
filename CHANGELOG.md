@@ -6,6 +6,12 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
+### Changed - README condensed into a concise front door (2026-12-30)
+
+- Rewrote `README.md` as a shorter, senior-level overview: trimmed the 17-badge wall to five (added CodeQL), removed the table of contents, duplicate feature tour/role tables and public pre-launch security notes, and kept the high-signal content (highlights, screenshots, compact architecture and stack, setup, demo accounts & roles, API overview, AI eval, testing, deployment, roadmap, docs, licensing).
+- Corrected stale facts: 63 unit tests (was 46), 9 migrations, Wave 2A shipped (idempotent checkout, failed-payment retry, order events, returns/RMA, refund ledger), staff access to `/admin/returns`, accurate Admin API role scope and Wave 2B/2C as the next work.
+- Verified: 76 relative links across 12 docs, 0 missing; README 453 → 216 lines (~5.8k → ~2.2k words).
+
 ### Added - Wave 2A: order history, returns/RMA, refund ledger, checkout idempotency & webhook completion (2026-12-30)
 
 - **Order history (`order_events`)** - every meaningful action now appends a dated event (placed, each fulfilment step with tracking, COD cash collected, payment paid/failed, cancelled, return requested/approved/rejected/received/refunded, refunds, internal staff notes). Visibility is `customer` or `internal`; customer responses (`GET /orders/:id`, `/orders`) only ever include customer events. The order page renders the history as a timeline ("Order history").
