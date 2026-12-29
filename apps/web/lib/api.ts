@@ -46,10 +46,11 @@ export function withCookie(cookie: string): RequestInit {
 
 /** Browser fetch via the Next rewrite proxy (same-origin, cookies included). */
 export async function apiClient<T>(path: string, init?: RequestInit): Promise<T> {
+  const { headers, ...rest } = init ?? {};
   const res = await fetch(path, {
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    ...init,
+    ...rest,
+    headers: { "Content-Type": "application/json", ...(headers as Record<string, string> | undefined) },
   });
   return parseResult<T>(res);
 }
@@ -236,6 +237,45 @@ export interface SubOrderView {
   items: OrderItemView[];
 }
 
+export interface OrderEventView {
+  id: string;
+  type: string;
+  message: string;
+  visibility?: "customer" | "internal";
+  actor_role?: string | null;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+export type ReturnStatus = "requested" | "approved" | "rejected" | "received" | "refunded" | "cancelled";
+
+export interface ReturnRequestView {
+  id: string;
+  order_id: string;
+  order_item_id: string;
+  quantity: number;
+  reason: string;
+  status: ReturnStatus;
+  staff_note: string | null;
+  refund_amount: string | null;
+  item_name?: string | null;
+  item_price?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  resolved_at?: string | null;
+}
+
+export interface RefundView {
+  id: string;
+  order_id: string;
+  order_item_id: string | null;
+  return_request_id?: string | null;
+  amount: string;
+  reason: string | null;
+  provider: string;
+  created_at: string;
+}
+
 export interface OrderView {
   id: string;
   order_number: string;
@@ -252,6 +292,11 @@ export interface OrderView {
   paid_at: string | null;
   created_at: string;
   sub_orders: SubOrderView[];
+  events?: OrderEventView[];
+  returns?: ReturnRequestView[];
+  refunds?: RefundView[];
+  refund_total?: number;
+  refundable_remaining?: number;
 }
 
 export interface PaymentResult {
@@ -264,6 +309,8 @@ export interface PaymentResult {
 export interface CheckoutResult {
   order: OrderView;
   payment: PaymentResult | null;
+  /** True when an Idempotency-Key replay returned the previously created order. */
+  replayed?: boolean;
 }
 
 export interface SellerOrderView extends SubOrderView {

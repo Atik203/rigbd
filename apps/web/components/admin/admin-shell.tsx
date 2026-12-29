@@ -12,6 +12,7 @@ import {
   Menu,
   PackageCheck,
   Percent,
+  RotateCcw,
   Users,
   X,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true, roles: ["admin", "manager"] },
   { href: "/admin/orders", label: "Orders & fulfilment", icon: ClipboardList, roles: ["admin", "manager", "staff"] },
+  { href: "/admin/returns", label: "Returns & refunds", icon: RotateCcw, roles: ["admin", "manager", "staff"] },
   { href: "/admin/products", label: "Products", icon: PackageCheck, roles: ["admin", "manager"] },
   { href: "/admin/offers", label: "Offers", icon: Percent, roles: ["admin", "manager"] },
   { href: "/admin/banners", label: "Banners", icon: ImageIcon, roles: ["admin", "manager"] },

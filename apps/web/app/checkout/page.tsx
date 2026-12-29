@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Banknote, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
 
 import { StripePaymentForm } from "@/components/stripe-payment-form";
@@ -94,6 +94,10 @@ export default function CheckoutPage() {
     };
   }, []);
 
+  // One key per checkout attempt: double-clicks and network retries replay the
+  // same order instead of creating duplicates (server unique index enforces it).
+  const idempotencyKeyRef = useRef("");
+
   const itemCount = useMemo(() => (cart?.items ?? []).reduce((n, i) => n + i.quantity, 0), [cart]);
   const subtotal = Number(cart?.subtotal ?? 0);
   const deliveryFee = cart && cart.items.length > 0 ? ZONE_FEE[zone] : 0;
@@ -120,8 +124,15 @@ export default function CheckoutPage() {
             deliveryZone: zone,
           }
         : { addressId: selectedId, paymentMethod, deliveryZone: zone };
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current =
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `co-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      }
       const result = await apiClient<CheckoutResult>("/api/v1/checkout", {
         method: "POST",
+        headers: { "Idempotency-Key": idempotencyKeyRef.current },
         body: JSON.stringify(body),
       });
       // Cart is cleared server-side once the order is created.
