@@ -46,12 +46,25 @@ interface PartChooserProps {
   selected: PartsSelection;
   requireGpu: boolean;
   hasCurrent: boolean;
+  /** "replace" swaps the part at slotIndex; "add" appends another RAM kit / storage drive. */
+  mode?: "replace" | "add";
+  slotIndex?: number;
   onClose: () => void;
   onSelect: (category: SlotKey, item: ChooserItem) => void;
 }
 
-export function PartChooser({ category, selected, requireGpu, hasCurrent, onClose, onSelect }: PartChooserProps) {
+export function PartChooser({
+  category,
+  selected,
+  requireGpu,
+  hasCurrent,
+  mode = "replace",
+  slotIndex = 0,
+  onClose,
+  onSelect,
+}: PartChooserProps) {
   const meta = SLOT_META[category];
+  const adding = mode === "add";
   const titleId = `chooser-title-${category}`;
 
   const [q, setQ] = useState("");
@@ -130,7 +143,7 @@ export function PartChooser({ category, selected, requireGpu, hasCurrent, onClos
     .map(([k, id]) => `${k}:${id}`)
     .join(",");
   const filtersKey = JSON.stringify({ fieldValues, toggles });
-  const requestKey = `${category}|${selectedKey}|${requireGpu ? 1 : 0}|${debouncedQ}|${sort}|${page}|${compatibleOnly ? 1 : 0}|${inStock ? 1 : 0}|${brand}|${filtersKey}|${retry}`;
+  const requestKey = `${category}|${mode}|${slotIndex}|${selectedKey}|${requireGpu ? 1 : 0}|${debouncedQ}|${sort}|${page}|${compatibleOnly ? 1 : 0}|${inStock ? 1 : 0}|${brand}|${filtersKey}|${retry}`;
   const error = errorState?.key === requestKey ? errorState.message : null;
   const loading = dataKey !== requestKey && error === null;
 
@@ -144,6 +157,8 @@ export function PartChooser({ category, selected, requireGpu, hasCurrent, onClos
       category,
       selected,
       requireGpu,
+      mode,
+      slotIndex,
       q: debouncedQ,
       sort,
       page,
@@ -217,13 +232,13 @@ export function PartChooser({ category, selected, requireGpu, hasCurrent, onClos
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-border bg-surface-2/60 px-4 py-3.5 sm:px-5">
           <div className="min-w-0">
-            <p className="tag text-primary">Choose a part</p>
+            <p className="tag text-primary">{adding ? "Add another part" : "Choose a part"}</p>
             <h2 id={titleId} className="mt-0.5 font-display text-2xl leading-tight tracking-tight sm:text-3xl">
-              {meta.label}
+              {adding ? (category === "ram" ? "Additional memory kit" : "Additional storage drive") : meta.label}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
               {compatibleOnly
-                ? `Showing ${meta.short}s that fit your current parts — checked by RigCheck.`
+                ? `Showing ${meta.short} options that fit ${adding ? "alongside" : "with"} your current parts — checked by RigCheck.`
                 : "Showing all parts. Incompatible parts are marked and cannot be added."}
             </p>
           </div>
@@ -481,7 +496,7 @@ export function PartChooser({ category, selected, requireGpu, hasCurrent, onClos
             ) : data ? (
               <ul className={cn("flex flex-col gap-3 transition-opacity", loading && "opacity-60")}>
                 {data.items.map((item) => (
-                  <ChooserRow key={item.id} category={category} item={item} hasCurrent={hasCurrent} onSelect={onSelect} />
+                  <ChooserRow key={item.id} category={category} item={item} hasCurrent={adding ? false : hasCurrent} onSelect={onSelect} />
                 ))}
               </ul>
             ) : null}
