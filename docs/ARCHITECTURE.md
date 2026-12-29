@@ -111,6 +111,7 @@ Hosted Supabase Postgres. Row Level Security is enabled with no public policies
 | `20261223160000_builder_v2.sql` | `builds.source`, `builds.pinned_product_id`, `ai_runs.user_id` |
 | `20261223180000_google_oauth.sql` | Nullable `users.google_id` with unique index |
 | `20261230120000_review_integrity.sql` | Unique `(product_id, user_id)` index `reviews_product_user_uidx` — one review per customer per product |
+| `20261230190000_build_item_positions.sql` | `build_items.position` (0 = primary, 1..3 = additional RAM kits / storage drives) + index — existing rows default 0 |
 
 **Pooler constraint.** The API connects through Supabase's transaction pooler
 with `max: 1` and a serialized query queue (`serializeSql()`). Keep this
@@ -193,16 +194,27 @@ free text (EN / BN / Banglish)
 
 - Public to use; sign-in required to save or add to cart. Eight slots
   (processor, motherboard, RAM, storage, GPU, PSU, case, cooler) with
-  required/optional rules by use case.
+  required/optional rules by use case. **RAM and Storage hold up to 4 parts
+  each** (`MAX_MULTI = 4`): primary stays in `parts.ram` / `parts.storage`,
+  additional kits/drives in `BuildParts.extraRam` / `extraStorage`; each entry
+  is a `build_items` row ordered by `position` (0 = primary, 1..3 = extras).
 - `POST /builds/parts` returns a filterable chooser where every candidate is
   annotated server-side by `candidateCompatibility` (compatible-only is the
-  default; blocked parts carry a reason and a "Why it fits" spec view).
+  default; blocked parts carry a reason and a "Why it fits" spec view). For RAM
+  and storage the request adds `mode: "replace" | "add"` + `slotIndex`, so
+  "Add another…" is checked against the build with the candidate appended.
 - `POST /builds/check` returns the live C1–C12 checklist, missing required
   categories, estimated load watts (`(CPU TDP + GPU TDP) × 1.4`) and PSU target.
+  C2 validates **every** RAM kit's type against `motherboard.ram_type`; C9
+  counts NVMe drives against `m2_slots` and SATA drives against `sata_ports`;
+  totals, item count and stock include extras.
 - `POST /builds/manual` re-validates with `checkBuildDetailed` before saving
-  (`builds.source = 'manual'`). Drafts persist in `localStorage` + `?parts=` and
-  survive sign-in (`?next=/pc-builder…`). External/portable USB drives are
-  rejected as system storage.
+  (`builds.source = 'manual'`). `items.ram` / `items.storage` accept one UUID or
+  an ordered UUID array (max 4); duplicates are allowed (e.g. two identical
+  kits). Drafts persist in `localStorage` + `?parts=` and survive sign-in
+  (`?next=/pc-builder…`); when extras exist the share query switches to the
+  keyed form `processor:<id>,ram:<id>,ram:<id>,…` (legacy positional queries
+  still parse). External/portable USB drives are rejected as system storage.
 - Saved builds live in `/account/builds`; public builds render at
   `/build/[slug]` with visitor remix; product pages offer **Build around this
   part** (`?pin=`) and the advisor hands off to the manual builder.

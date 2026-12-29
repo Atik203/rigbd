@@ -63,6 +63,8 @@ relevant local/production checks; report exact numbers and any failures.
 | 2026-12-25 | Cut `rigbd-api` serverless invocations: audit why the project is at ~57k/100k Hobby invocations, add a Next Data Cache helper (`apiServerCached`) for public SSR reads, add a lightweight `GET /api/v1/products/sitemap` index so `/sitemap.xml` becomes prerendered hourly ISR instead of 18 API calls per request, send `Cache-Control: public, s-maxage, stale-while-revalidate` on public API GETs, keep auth/404 responses uncached, verify locally, document and deploy. | `○ /sitemap.xml 1h` in build with 1,679 URLs (1,655 products + 20 departments + 4 static); `/products/sitemap` 1,655 unique rows; API stopped after warm → home/catalog/PDP/sitemap still 200 from Data Cache; public routes carry `Cache-Control`, `/cart` 401 + missing product 404 do not; 46/46 tests, typecheck/lint/build pass; deployed and production-verified. |
 | 2026-12-25 | Rewrite and upgrade the documentation set as a senior engineer: create `docs/ARCHITECTURE.md`, `docs/DEMO_SCRIPT.md`, `docs/DATA_SOURCES.md`; rebuild `ROADMAP.md`, `docs/PROJECT_BLUEPRINT.md` and `AGENTS.md` to be concise, accurate and jargon-free; align the completion scorecard across README/ROADMAP/blueprint (~85%), update the README docs index, CHANGELOG and this prompt library; verify claims against code and live numbers, then push and deploy. | `ARCHITECTURE.md` (new, as-built), `DEMO_SCRIPT.md` (new, 3-min script), `DATA_SOURCES.md` (new, provenance + policy); `ROADMAP.md` 42 KB → 15 KB, `PROJECT_BLUEPRINT.md` 54 KB → 17 KB, `AGENTS.md` 22 KB → 14 KB; scorecard unified at ~85% weighted / ~77% unweighted; README docs index updated; 15-prompt library; 46/46 tests, typecheck, lint and build pass; committed and pushed. |
 | 2026-12-30 | Execute Wave 1 security hardening from the senior audit: nonce CSP + security headers for Next.js without breaking Data Cache/ISR, restrict `next/image` hosts, API request ids + sanitized 5xx errors, verified-purchase review guard + unique index, `ALLOW_DEMO_SEED` guard, CodeQL workflow, production branch protection. Mid-task, `origin/production` was found rewritten (26–28 Dec) with obfuscated build-time code; restore clean `e7a44b2`, purge the 14 compromised Vercel deployments, close PR #15, delete its branch, then verify in a real browser (including Stripe Payment Element), ship through a PR to `production` (required `typecheck-build` check), merge, fast-forward `main`, and smoke-check production. | `apps/web/proxy.ts` + headers in `next.config.ts`; inline theme/JSON-LD nonces via `getNonce()`; `images.remotePatterns` narrowed to 7 retailer hosts + `*.supabase.co`; `apps/api/src/http.ts` + `errorHandler` request ids; `20261230120000_review_integrity.sql` applied (403 `PURCHASE_REQUIRED`, 409 `REVIEW_EXISTS`); `seed`/`seed:team` refuse without `ALLOW_DEMO_SEED=true`; `.github/workflows/codeql.yml`; `production` protected (no force-push/deletion, enforce admins); incident: 14 Vercel deployments deleted, PR #15 closed/branch deleted, clean `e7a44b2` redeployed live, 0 CSP violations across 8 pages × 2 viewports, Stripe Payment Element renders, 50/50 tests, lint/typecheck/build green, sitemap still `○ /sitemap.xml 1h`. |
+| 2026-12-30 | Rotate only the JWT secrets (`JWT_SECRET`, `JWT_REFRESH_SECRET`) after the incident review: update `.env.local` and Vercel `rigbd-api` production env, redeploy the API, and verify an old-secret token is rejected while fresh login works. | Secrets rotated (64-char base64url) in `.env.local` and Vercel (updatedAt 30 Dec); API redeployed at `42d6111`; old-secret token → `/auth/session` user null and `/cart` 401; fresh customer login → session email/role correct and `/cart` 200. |
+| 2026-12-30 | (PC Builder follow-up) Add support for additional RAM and storage entries in the Manual PC Builder UI, API and RigCheck: Memory and Storage slots accept up to 4 parts each with add/change/remove controls, slot-aware C2/C9 checks, persistence order (`build_items.position`), keyed share URLs, tests, browser verification and docs; ship via PR to protected `production` and sync `main`. | `20261230190000_build_item_positions.sql` applied; `BuildParts.extraRam`/`extraStorage` + `listCategory` helpers; `POST /builds/check\|parts\|manual` accept UUID or ordered UUID[] for ram/storage; `/builds/parts` `mode` + `slotIndex`; PC Builder extra cards + "Add another memory kit/storage drive" + per-slot chooser + keyed `?parts=`; 6 new tests (56/56); browser run 170,048 → 201,348 (+RAM) → 235,848 (+SATA HDD), 10 parts RigCheck passed, saved build positions ram@0/1 storage@0/1, public page lists 10 parts, 375 px overflow 0, 0 CSP violations; deployed via PR #17. |
 
 ## Product prompts (shipped in the app)
 
@@ -749,6 +751,52 @@ existing caching, ISR and auth behaviour intact.
 ```
 
 **Outcome:** `apps/web/proxy.ts` (nonce CSP) + security headers and 7-host `next/image` allowlist in `next.config.ts`; theme + 4 JSON-LD blocks carry the nonce (`lib/server/nonce.ts`); `apps/api/src/http.ts` + sanitized `errorHandler` with 4 new tests (50/50); `20261230120000_review_integrity.sql` applied and review guard live (403/409); `seed`/`seed:team` refuse without `ALLOW_DEMO_SEED=true`; CodeQL workflow; `production` protected. An unauthorized rewrite of `production` and Dependabot PR #15 (26–28 Dec) was found and removed: clean `e7a44b2` restored, 14 compromised Vercel deployments deleted, PR #15 closed and branch deleted, live site verified clean; secret-rotation list recorded. Browser check: 0 CSP violations across 8 pages × 2 viewports, Stripe Payment Element renders; build keeps `○ /sitemap.xml 1h`; deployed and production-verified.
+
+### 17. Manual PC Builder - additional RAM kits & storage drives
+
+**Short ask (owner):** "In Ui need option for add aditional RAM,storage as they can add. in PC builder ui. Check it and update carefully"
+
+**Expert-refined prompt:**
+
+```text
+You are a senior full-stack engineer. Extend RigBd's Manual PC Builder so a
+shopper can add more than one RAM kit and more than one storage drive, without
+breaking single-part builds, the Build Advisor, saved/shared builds or RigCheck.
+
+Scope:
+1. Data & API: allow `ram` and `storage` in /api/v1/builds/check, /builds/parts
+   and /builds/manual to be either one UUID or an ordered UUID array (max 4,
+   duplicates allowed). Add `build_items.position` (0 = primary, 1..3 = extras)
+   via an idempotent migration and apply it. Extend BuildParts with extraRam /
+   extraStorage plus listCategory / allSelectedParts / withCategoryList helpers
+   so totals, item count, stock, manual save, duplicate, swap and add-to-cart
+   include every entry. /builds/parts gains mode ("replace" | "add") and
+   slotIndex so candidate compatibility is evaluated with the candidate
+   appended (add) or swapped at that index (replace), capped at 4.
+2. RigCheck: C2 must validate every RAM kit's type against motherboard.ram_type
+   (single-kit messages unchanged; multi-kit messages say "All N memory kits
+   (DDR5) match" or "X of N memory kits do not match ..."). C9 must count NVMe
+   drives against motherboard.m2_slots and SATA drives against sata_ports, with
+   clear per-count failure messages and the existing single-drive wording kept.
+   C10 still requires at least one RAM kit and one drive.
+3. UI (/pc-builder): under Memory (RAM) and Storage show extra cards
+   ("additional kit N" / "additional drive N") with Change and Remove, and an
+   "Add another memory kit" / "Add another storage drive" button with an n-of-4
+   hint. The chooser opens in add mode for that action with the correct heading
+   and sends mode/slotIndex. Keep drafts, remix, ?pin=, remove-promotes-next
+   behaviour and mobile 375 px layout working; use the keyed ?parts= format
+   only when a multi slot has 2+ entries and keep parsing legacy positional URLs.
+4. Tests & docs: add RigCheck tests for multi-kit type mismatch, NVMe vs M.2
+   slot counts, SATA vs port counts, add/replace candidate compatibility and
+   the 4-entry cap; update README, ROADMAP, PROJECT_BLUEPRINT, ARCHITECTURE,
+   AGENTS, DEMO_SCRIPT, CHANGELOG and docs/PROMPTS.md. Verify typecheck, lint,
+   tests, build, and a real browser flow (public build -> add RAM -> add
+   storage -> RigCheck passed -> save -> public build page) at 1280 px and
+   375 px with zero CSP violations. Ship via a PR to protected production, then
+   sync main.
+```
+
+**Outcome:** migration `20261230190000_build_item_positions.sql` applied; API accepts UUID or ordered UUID[] (max 4) for `ram`/`storage`, `/builds/parts` supports `mode` + `slotIndex`, `buildParts` hydrates `extraRam`/`extraStorage`, save/duplicate/swap/add-to-cart carry positions; RigCheck C2/C9 updated with per-kit and M.2/SATA-count messages; PC Builder UI shows additional-kit/drive cards, add buttons, add-mode chooser and keyed share URLs. 6 new tests (56/56); browser run ৳1,70,048 → +DDR5 kit ৳2,01,348 → +4TB SATA HDD ৳2,35,848 with RigCheck passed, saved build positions `ram@0/1`, `storage@0/1`, public page shows 10 parts, 375 px overflow 0, 0 CSP violations; deployed via PR #17.
 
 ## Rules for this log
 

@@ -51,7 +51,7 @@ changes take effect immediately. Legacy `seller` accounts were mapped to
 | Fulfilment & team | Staff queue with valid transitions + restock; admin team management; role-filtered console | ✅ / 🟡 | Audit log and shared permissions map pending |
 | Admin console | Dashboard, banners CRUD, offers, product moderation, orders, team | 🟡 | Categories/spec CRUD, product edit + image upload, support inbox, AI runs, analytics pending |
 | Build Advisor | Free-text EN/BN/Banglish → intent → confirm → deterministic build → RigCheck → swaps → cart | ✅ | Prompt v2, strict `json_schema`, rate limits, token telemetry, manual handoff |
-| Manual PC Builder | 8 slots, server-annotated chooser, compatible-only default, live RigCheck, wattage/PSU, drafts, save/share/remix, My builds, add-all | ✅ | Optional peripheral slots not included |
+| Manual PC Builder | 8 slots + up to 4 RAM kits and 4 storage drives, server-annotated chooser, compatible-only default, live RigCheck, wattage/PSU, drafts, save/share/remix, My builds, add-all | ✅ | Optional peripheral slots not included |
 | SEO | `robots.txt`, `sitemap.xml` (1,679 URLs), canonical/OG/Twitter, JSON-LD, noindex private pages | ✅ | Sitemap is static hourly ISR via a lightweight product index; Search Console submission pending |
 | Performance & cost | Next Data Cache, Vercel CDN cache headers, static sitemap | ✅ | Collapse home's 8 calls into one cached payload; admin/order N+1 queries |
 | Messaging | Buyer ↔ support inbox, realtime updates | ⛔ | Tables exist unused; serverless host cannot hold Socket.IO |
@@ -92,8 +92,11 @@ free text (EN / BN / Banglish)
 - **Manual PC Builder** uses the same engine: `POST /builds/check`,
   `POST /builds/parts` (server-annotated candidates via `candidateCompatibility`),
   `POST /builds/manual` (re-validates before saving), `POST /builds/:id/duplicate`.
-  Drafts survive sign-in; public builds render at `/build/[slug]` with visitor
-  remix; product pages pin a part into the builder (`?pin=`).
+  RAM and Storage accept up to 4 entries each (`build_items.position`); C2
+  validates every RAM kit's type and C9 counts NVMe drives against M.2 slots
+  and SATA drives against SATA ports. Drafts survive sign-in; public builds
+  render at `/build/[slug]` with visitor remix; product pages pin a part into
+  the builder (`?pin=`).
 
 **Evaluation — `gpt-6-luna`, prompt v2, 30 scenarios** ([full table](ai-evaluation.md))
 
@@ -195,7 +198,7 @@ API env secrets need rotation after the 26–28 Dec unauthorized-commit incident
 | Roles & team | 68% | Roles, `/admin/users`, DB-checked auth; audit log/permissions/password reset pending |
 | Admin console | 70% | Dashboard, banners, offers, products, orders, team; catalog/reviews/inbox/analytics pending |
 | Build Advisor | 92% | Prompt v2, strict schema, rate limits, swaps, handoff |
-| Manual PC Builder | 90% | 8 slots, chooser, RigCheck, drafts, share/remix, My builds |
+| Manual PC Builder | 93% | 8 slots + up to 4 RAM kits / 4 storage drives, chooser, RigCheck, drafts, share/remix, My builds |
 | AI evaluation & guardrails | 88% | 30/30 v2 eval, mock gate, limits; cost/model comparison light |
 | Messaging / realtime | 5% | Tables only |
 | Testing & CI | 60% | 50 unit tests + CI + CodeQL; integration/E2E committed to CI pending |
