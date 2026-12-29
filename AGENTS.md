@@ -177,10 +177,14 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
 - **SEO rules:** every new public page sets `alternates.canonical` + OG/Twitter
   metadata; use `jsonLdString()` for structured data; private/transactional
   pages stay `noindex, nofollow`. `NEXT_PUBLIC_SITE_URL` overrides the origin.
-- **Deploy:** push to `production`, then `production:main`; keep local `main`
-  synced. Never re-enable preview deployments on Vercel for this repo.
-  `production` is protected (no force-push/deletion); fix forward with normal
-  commits instead of rewriting deployed history.
+- **Deploy:** `production` is protected (required `typecheck-build` CI check,
+  no force-push/deletion, enforced for admins), so releases go through a PR:
+  push a feature branch, open a PR to `production`, wait for `typecheck-build`
+  (and CodeQL) to pass, merge, then fast-forward `main` (`git push
+  origin production:main`) and keep local `main` synced. Direct pushes to
+  `production` are rejected by design. Never re-enable preview deployments on
+  Vercel for this repo; fix forward with normal commits instead of rewriting
+  deployed history.
 - **UI:** reuse the "solder-mask & silkscreen" tokens and `components/ui`
   primitives; verify 375 px and 1280 px (no overflow, visible focus);
   light/dark themes; respect `prefers-reduced-motion`; use Sonner toasts for
@@ -223,8 +227,9 @@ include secrets or live passwords.
 3. Local API smoke when routes change (`curl`/Node probes); for cached routes
    confirm `Cache-Control` on public GETs and none on auth/404s; 5xx bodies must
    not contain raw error text.
-4. Commit in focused conventional commits; push `production`, then
-   `production:main`; confirm local `main` matches.
+4. Commit in focused conventional commits on a feature branch; open a PR to
+   `production`, wait for `typecheck-build` + CodeQL, merge; update local
+   `production`, fast-forward `main` and push `production:main`.
 5. Wait for GitHub CI (green on both branches) and Vercel production
    deployments (only `production` branch). Run production smoke — home/catalog/
    PDP/404/builders, `/robots.txt`, `/sitemap.xml` (1,679 URLs, PRERENDER/HIT),

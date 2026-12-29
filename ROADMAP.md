@@ -125,7 +125,7 @@ scorecard below is ~77% — messaging and image licensing are deliberately defer
 - API changes: Zod validation, role/ownership guards, typed error codes; update the API table in README when routes change.
 - Database changes: a SQL migration in `supabase/migrations/`, applied to the hosted project, with rollback notes.
 - Docs updated in the same change: `CHANGELOG.md`, `docs/PROMPTS.md` when AI was used, status/icons and scorecard when completion changes, README when commands/flows change.
-- Small conventional commits; push `production`, then `production:main`; wait for CI and Vercel Ready; run production smoke (SEO 27/27, security 15/15, cache 19/19 as applicable).
+- Small conventional commits on a branch; PR to `production`, merge when `typecheck-build` + CodeQL are green; fast-forward `main` and push `production:main`; wait for Vercel Ready; run production smoke (SEO 27/27, security 15/15, cache 19/19, CSP/headers as applicable).
 
 ## 7. Documentation
 

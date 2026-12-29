@@ -325,9 +325,9 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
 | Web | Vercel project `rigbd-web` (root `apps/web`); `API_INTERNAL_URL` points at the API |
 | API | Vercel project `rigbd-api` (root `apps/api`, region `sin1`); custom alias `rigbd-api.vercel.app` |
 | Database | Hosted Supabase project; schema via `supabase db push --remote`; RLS on |
-| Branching | `production` deploys both projects; `main` is kept in sync for CI. **Preview deployments are disabled on both projects** (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches create no Vercel builds. Both branches are protected; `production` blocks force-push/deletion and enforces admins. |
+| Branching | `production` deploys both projects; `main` mirrors it for CI. Releases merge via PR to `production` (required `typecheck-build` check), then `main` is fast-forwarded. **Preview deployments are disabled on both projects** (`previewDeploymentsDisabled: true`), so pushes to `main` or Dependabot branches create no Vercel builds. Both branches are protected; `production` blocks force-push/deletion and enforces admins. |
 | CI | GitHub Actions: typecheck → web lint → 50 unit tests (Vitest 5.1.2) → production build, with concurrency cancellation; separate CodeQL workflow (`security-extended`, JS/TS) on push/PR/schedule |
-| Release check | Local `pnpm typecheck && pnpm lint && pnpm test && pnpm build`; push `production`, then `production:main`; wait for CI + Vercel Ready; run production smoke (SEO 27/27, security 15/15, cache 19/19) |
+| Release check | Local `pnpm typecheck && pnpm lint && pnpm test && pnpm build`; PR to `production` (required `typecheck-build` CI + CodeQL), merge, fast-forward `main` with `git push origin production:main`; wait for Vercel Ready; run production smoke (headers/CSP, SEO 27/27, security 15/15, cache 19/19) |
 | Observability | Vercel logs; Hobby observability is limited to the last 30 minutes for function metrics and the 30-day usage API is Pro-only |
 
 ## 8. Key decisions
