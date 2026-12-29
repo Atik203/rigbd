@@ -344,6 +344,88 @@ describe("candidateCompatibility — chooser annotations", () => {
   });
 });
 
+describe("multiple RAM kits and storage drives", () => {
+  it("C2 passes when every RAM kit matches and totals include the extras", () => {
+    const parts = validParts();
+    parts.extraRam = [part("ram", { type: "DDR5", capacity_gb: 16, speed_mhz: 6000 }, 7000, "16GB DDR5 kit")];
+    const { r, check } = statusOf(parts, "C2");
+    expect(check.status).toBe("pass");
+    expect(check.message).toMatch(/All 2 memory kits \(DDR5\) match/i);
+    expect(r.ok).toBe(true);
+    expect(r.total).toBe(30000 + 18000 + 12000 + 7000 + 40000 + 9000 + 8000 + 6000 + 3000);
+    expect(r.itemCount).toBe(9);
+  });
+
+  it("C2 fails when an additional RAM kit has the wrong type", () => {
+    const parts = validParts();
+    parts.extraRam = [part("ram", { type: "DDR4", capacity_gb: 16, speed_mhz: 3200 }, 5000, "16GB DDR4 kit")];
+    const { r, check } = statusOf(parts, "C2");
+    expect(check.status).toBe("fail");
+    expect(check.message).toMatch(/1 of 2 memory kits do not match.*16GB DDR4 kit \(DDR4\)/i);
+    expect(r.ok).toBe(false);
+  });
+
+  it("C9 counts NVMe and SATA drives against M.2 slots and SATA ports", () => {
+    const parts = validParts();
+    parts.extraStorage = [
+      part("storage", { kind: "nvme_ssd", capacity_gb: 2000, interface: "M.2 NVMe" }, 15000, "2TB NVMe"),
+      part("storage", { kind: "sata_ssd", capacity_gb: 1000 }, 8000, "1TB SATA SSD"),
+    ];
+    const okCheck = statusOf(parts, "C9").check;
+    expect(okCheck.status).toBe("pass");
+    expect(okCheck.message).toMatch(/all 3 drives: 2 NVMe \(2 M\.2 slots\) and 1 SATA \(4 ports\)/i);
+
+    const oneSlot = validParts();
+    oneSlot.motherboard = part("motherboard", { socket: "AM5", ram_type: "DDR5", form_factor: "mATX", m2_slots: 1, sata_ports: 4 }, 18000, "A620M");
+    oneSlot.extraStorage = [part("storage", { kind: "nvme_ssd", capacity_gb: 2000 }, 15000, "2TB NVMe")];
+    const failCheck = statusOf(oneSlot, "C9").check;
+    expect(failCheck.status).toBe("fail");
+    expect(failCheck.message).toMatch(/2 NVMe drives need 2 M\.2 slots but A620M has 1/i);
+  });
+
+  it("C9 rejects more SATA drives than ports", () => {
+    const parts = validParts();
+    parts.storage = part("storage", { kind: "sata_ssd", capacity_gb: 1000 }, 8000, "1TB SATA A");
+    parts.motherboard = part("motherboard", { socket: "AM5", ram_type: "DDR5", form_factor: "mATX", m2_slots: 2, sata_ports: 1 }, 18000, "B650M");
+    parts.extraStorage = [part("storage", { kind: "sata_hdd", capacity_gb: 2000 }, 9000, "2TB HDD")];
+    const { check } = statusOf(parts, "C9");
+    expect(check.status).toBe("fail");
+    expect(check.message).toMatch(/2 SATA drives need 2 SATA ports but B650M has 1/i);
+  });
+
+  it("candidateCompatibility supports adding an extra RAM kit or storage drive", () => {
+    const parts = validParts();
+    const ddr5 = part("ram", { type: "DDR5", capacity_gb: 16, speed_mhz: 6000 }, 7000, "16GB DDR5");
+    const ddr4 = part("ram", { type: "DDR4", capacity_gb: 16, speed_mhz: 3200 }, 5000, "16GB DDR4");
+    expect(candidateCompatibility(parts, "ram", ddr5, { mode: "add" }).compatible).toBe(true);
+    const bad = candidateCompatibility(parts, "ram", ddr4, { mode: "add" });
+    expect(bad.compatible).toBe(false);
+    expect(bad.reasons.join(" ")).toMatch(/1 of 2 memory kits do not match/i);
+
+    const secondNvme = part("storage", { kind: "nvme_ssd", capacity_gb: 2000 }, 15000, "2TB NVMe");
+    expect(candidateCompatibility(parts, "storage", secondNvme, { mode: "add" }).compatible).toBe(true);
+
+    const full = validParts();
+    full.extraStorage = [
+      part("storage", { kind: "nvme_ssd", capacity_gb: 500, interface: "M.2 NVMe" }, 5000, "500GB NVMe"),
+      part("storage", { kind: "nvme_ssd", capacity_gb: 500, interface: "M.2 NVMe" }, 5000, "500GB NVMe"),
+      part("storage", { kind: "sata_ssd", capacity_gb: 500 }, 4000, "500GB SATA"),
+    ];
+    const capped = candidateCompatibility(full, "storage", secondNvme, { mode: "add" });
+    expect(capped.compatible).toBe(false);
+    expect(capped.reasons.join(" ")).toMatch(/up to 4 storage drives/i);
+  });
+
+  it("replacing an additional RAM kit keeps the other entries", () => {
+    const parts = validParts();
+    parts.extraRam = [part("ram", { type: "DDR5", capacity_gb: 16, speed_mhz: 6000 }, 7000, "16GB DDR5 kit")];
+    const ddr4 = part("ram", { type: "DDR4", capacity_gb: 16, speed_mhz: 3200 }, 5000, "DDR4 kit");
+    expect(candidateCompatibility(parts, "ram", ddr4, { mode: "replace", index: 1 }).compatible).toBe(false);
+    const ddr5 = part("ram", { type: "DDR5", capacity_gb: 32, speed_mhz: 6000 }, 14000, "32GB DDR5 kit");
+    expect(candidateCompatibility(parts, "ram", ddr5, { mode: "replace", index: 1 }).compatible).toBe(true);
+  });
+});
+
 describe("describePart", () => {
   it("produces short factual summaries for every component slot", () => {
     const parts = validParts();

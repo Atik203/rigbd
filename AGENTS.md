@@ -28,6 +28,12 @@ always server-authoritative code.
   `/api/v1/builds/check|parts|manual`. Prompt v2 + strict `json_schema` +
   rate limits (10/10 min, 60/day) + token telemetry + eval v2 (30/30, 100%
   budget/use/schema, p50 1,548 ms). Migration `20261223160000_builder_v2.sql`.
+  RAM & storage accept up to 4 entries each (`MAX_MULTI`): `build_items.position`
+  orders them, `BuildParts.extraRam` / `extraStorage` hold the extras, C2 checks
+  every kit's type and C9 counts M.2 slots / SATA ports; `/builds/parts` takes
+  `mode` (`replace|add`) + `slotIndex`. Keep `/builds/check|parts|manual` payloads
+  accepting both UUID and UUID[] for `ram`/`storage`, and keep `?parts=` parsing
+  for both legacy positional and keyed multi forms.
 - **Commerce:** zones Inside Dhaka ৳80 / Outside ৳130, Cash on Delivery or
   Stripe, checkout/orders v2, PDF invoice, Pay-now retry, fail-closed
   `PAYMENT_PROVIDER`, signed webhook checks, real refund/cancel.

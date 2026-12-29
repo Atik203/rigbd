@@ -106,7 +106,7 @@
 
 **Manual PC Builder (`/pc-builder`)**
 - Use it signed out; sign in only to save or add to cart — drafts survive login (localStorage + `?parts=` URL + `next` redirect).
-- Eight component slots (Processor, Motherboard, RAM, Storage, Graphics Card, Power Supply, Case, CPU Cooler) with required/optional rules per use case.
+- Eight component slots (Processor, Motherboard, RAM, Storage, Graphics Card, Power Supply, Case, CPU Cooler) with required/optional rules per use case. **Memory and Storage accept up to 4 entries each** — use **Add another memory kit** / **Add another storage drive** and RigCheck checks every kit's memory type and counts M.2 slots / SATA ports for all drives.
 - Filterable **part chooser** per slot: category-specific facets generated from real specs (socket, cores, TDP, RAM type, form factor, VRAM, length, wattage, efficiency, supported sockets…), search, brand, sort, pagination, **Compatible only** (on by default) and in-stock toggles.
 - Server-annotated compatibility: every candidate is checked by RigCheck against your current selection; incompatible parts are marked and cannot be added, with a one-line reason and a "Why it fits" spec expander.
 - Live **RigCheck panel** (C1–C12 with pass/fail/pending/info + fixes), estimated load watts `(CPU + GPU TDP) × 1.4`, PSU target, optional budget tracking, save, public share link, and **Add all to cart** once every required part is present, in stock and compatible.
@@ -300,7 +300,7 @@ All endpoints are under `https://rigbd-api.vercel.app/api/v1` (or `/api/v1` thro
 | Checkout & payments | `POST /checkout` (Cash on Delivery or online + delivery zone), `POST /payments/webhook/stripe` (signed), `POST /orders/:id/pay` (resume or recreate PaymentIntent), `POST /orders/:id/sync-payment`, `POST /orders/:id/cancel` (cancels open intent / refunds paid order) | Signed-in / Stripe |
 | Orders | `GET /orders`, `GET /orders/:id`, `GET /orders/:id/invoice` (PDF) | Owner or team |
 | Build Advisor | `POST /builds/extract` (rate-limited), `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH/DELETE /builds/:id`, `POST /builds/:id/duplicate`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` | Public share pages; owner for mutations |
-| Manual PC Builder | `POST /builds/check` (live C1–C12 + wattage + missing parts), `POST /builds/parts` (compatible candidate chooser with spec facets), `POST /builds/manual` (save a verified manual build) | Public check/parts; signed-in to save |
+| Manual PC Builder | `POST /builds/check` (live C1-C12 + wattage + missing parts; `ram`/`storage` accept a UUID or ordered UUID[] up to 4), `POST /builds/parts` (compatible candidate chooser with spec facets; `mode: replace\|add` + `slotIndex` for extra RAM/storage), `POST /builds/manual` (save a verified manual build with `build_items.position`) | Public check/parts; signed-in to save |
 | Admin — team | `GET/POST /admin/users`, `PATCH /admin/users/:id`, `POST /admin/users/:id/reset-password` | Admin |
 | Admin — catalog & merchandising | `GET /admin/products`, `GET/PATCH /admin/products/:id`, `GET/POST/PATCH/DELETE /admin/banners`, `GET /admin/stats` | Manager, admin |
 | Admin — fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status`, `GET /admin/orders` | Staff, manager, admin |

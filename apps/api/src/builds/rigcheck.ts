@@ -20,7 +20,98 @@ export interface PartProduct {
   imageUrl?: string | null;
 }
 
-export type BuildParts = Partial<Record<string, PartProduct>>;
+/**
+ * Selected parts by category. `ram` and `storage` are the primary part of
+ * their slot; additional RAM kits / storage drives live in `extraRam` /
+ * `extraStorage` (manual builder only — AI builds keep one part per category).
+ */
+export interface BuildParts {
+  [category: string]: PartProduct | PartProduct[] | undefined;
+  processor?: PartProduct;
+  motherboard?: PartProduct;
+  ram?: PartProduct;
+  storage?: PartProduct;
+  "graphics-card"?: PartProduct;
+  psu?: PartProduct;
+  case?: PartProduct;
+  cooler?: PartProduct;
+  extraRam?: PartProduct[];
+  extraStorage?: PartProduct[];
+}
+
+/** Categories where the manual builder accepts more than one part. */
+export const MULTI_CATEGORIES = ["ram", "storage"] as const;
+export const MAX_MULTI = 4;
+
+export function isMultiCategory(category: string): category is (typeof MULTI_CATEGORIES)[number] {
+  return category === "ram" || category === "storage";
+}
+
+/** Every selected RAM kit / storage drive, primary first. Other categories return their single part. */
+export function listCategory(parts: BuildParts, category: string): PartProduct[] {
+  if (category === "ram") return [...(parts.ram ? [parts.ram] : []), ...(parts.extraRam ?? [])];
+  if (category === "storage") return [...(parts.storage ? [parts.storage] : []), ...(parts.extraStorage ?? [])];
+  const single = parts[category];
+  return single && !Array.isArray(single) ? [single] : [];
+}
+
+/** Copy of `parts` with a multi category replaced by the given ordered list. */
+export function withCategoryList(parts: BuildParts, category: "ram" | "storage", list: PartProduct[]): BuildParts {
+  const next: BuildParts = { ...parts };
+  if (category === "ram") {
+    delete next.ram;
+    delete next.extraRam;
+    if (list[0]) next.ram = list[0];
+    if (list.length > 1) next.extraRam = list.slice(1);
+  } else {
+    delete next.storage;
+    delete next.extraStorage;
+    if (list[0]) next.storage = list[0];
+    if (list.length > 1) next.extraStorage = list.slice(1);
+  }
+  return next;
+}
+
+/**
+ * Copy of `parts` with the primary part of `category` replaced. Uses static
+ * keys only (no dynamic property writes) so the category string can never be
+ * used for prototype/property injection. For RAM/storage the extra kits/drives
+ * are kept.
+ */
+export function withPrimaryPart(parts: BuildParts, category: string, candidate: PartProduct): BuildParts {
+  switch (category) {
+    case "processor":
+      return { ...parts, processor: candidate };
+    case "motherboard":
+      return { ...parts, motherboard: candidate };
+    case "ram":
+      return withCategoryList(parts, "ram", [candidate, ...listCategory(parts, "ram").slice(1)]);
+    case "storage":
+      return withCategoryList(parts, "storage", [candidate, ...listCategory(parts, "storage").slice(1)]);
+    case "graphics-card":
+      return { ...parts, "graphics-card": candidate };
+    case "psu":
+      return { ...parts, psu: candidate };
+    case "case":
+      return { ...parts, case: candidate };
+    case "cooler":
+      return { ...parts, cooler: candidate };
+    default:
+      return parts;
+  }
+}
+
+/** Flat list of every selected part, including additional RAM kits and storage drives. */
+export function allSelectedParts(parts: BuildParts): PartProduct[] {
+  const out: PartProduct[] = [];
+  for (const key of Object.keys(parts)) {
+    if (key === "extraRam" || key === "extraStorage") continue;
+    const value = parts[key];
+    if (value && !Array.isArray(value)) out.push(value);
+  }
+  out.push(...(parts.extraRam ?? []), ...(parts.extraStorage ?? []));
+  return out;
+}
 
 export interface RigCheckOptions {
   requireGpu: boolean;
@@ -142,7 +233,7 @@ export function specList(part: PartProduct | undefined, key: string): unknown[] 
 }
 
 export function totalOf(parts: BuildParts): number {
-  return Object.values(parts).reduce((sum, p) => sum + (p?.price ?? 0), 0);
+  return allSelectedParts(parts).reduce((sum, p) => sum + (p?.price ?? 0), 0);
 }
 
 /** External / portable USB drives live in the storage category but cannot be a PC's system drive. */
@@ -185,9 +276,11 @@ function joinNames(list: string[]): string {
 export function checkBuildDetailed(parts: BuildParts, opts: RigCheckOptions): RigCheckResult {
   const cpu = parts["processor"];
   const mobo = parts["motherboard"];
-  const ram = parts["ram"];
+  const rams = listCategory(parts, "ram");
+  const ram = rams[0];
   const gpu = parts["graphics-card"];
-  const storage = parts["storage"];
+  const drives = listCategory(parts, "storage");
+  const storage = drives[0];
   const psu = parts["psu"];
   const pcCase = parts["case"];
   const cooler = parts["cooler"];
@@ -220,25 +313,39 @@ export function checkBuildDetailed(parts: BuildParts, opts: RigCheckOptions): Ri
     }
   }
 
-  // ---- C2 RAM type ---------------------------------------------------------
+  // ---- C2 RAM type (every installed kit must match) -----------------------
   {
-    const rt = specStr(ram, "type")?.toUpperCase();
+    const kits = rams.map((p) => ({ p, type: specStr(p, "type")?.toUpperCase() }));
+    const firstType = kits.find((k) => k.type)?.type;
+    const rt = firstType;
     const mt = specStr(mobo, "ram_type")?.toUpperCase();
-    if (!ram && !mobo) {
+    if (!rams.length && !mobo) {
       push("C2", "ram_type", "Memory type", "pending", "Choose a motherboard and memory to verify the RAM type.", ["ram", "motherboard"]);
-    } else if (mobo && !ram) {
+    } else if (mobo && !rams.length) {
       push("C2", "ram_type", "Memory type", "pending", `Choose memory${mt ? ` (${mt})` : ""} to verify the RAM type.`, ["ram", "motherboard"]);
-    } else if (ram && !mobo) {
+    } else if (rams.length && !mobo) {
       push("C2", "ram_type", "Memory type", "pending", `Choose a motherboard${rt ? ` that supports ${rt}` : ""} to verify the RAM type.`, ["ram", "motherboard"]);
-    } else if (!rt || !mt) {
-      const msg = !rt
-        ? `missing spec: ram.type (${ram!.name}) — pick memory with a listed type.`
-        : `missing spec: motherboard.ram_type (${mobo!.name}) — pick a board with a listed memory type.`;
-      push("C2", "ram_type", "Memory type", "fail", msg, ["ram", "motherboard"]);
-    } else if (rt !== mt) {
-      push("C2", "ram_type", "Memory type", "fail", `RAM type mismatch: ${rt} vs motherboard ${mt} — choose ${mt} memory or a ${rt} board.`, ["ram", "motherboard"]);
+    } else if (!mt) {
+      push("C2", "ram_type", "Memory type", "fail", `missing spec: motherboard.ram_type (${mobo!.name}) — pick a board with a listed memory type.`, ["ram", "motherboard"]);
+    } else if (kits.some((k) => !k.type)) {
+      const missing = kits.find((k) => !k.type)!.p;
+      push("C2", "ram_type", "Memory type", "fail", `missing spec: ram.type (${missing.name}) — pick memory with a listed type.`, ["ram", "motherboard"]);
     } else {
-      push("C2", "ram_type", "Memory type", "pass", `${rt} memory matches the motherboard.`, ["ram", "motherboard"]);
+      const bad = kits.filter((k) => k.type !== mt);
+      if (bad.length) {
+        const detail = bad.map((k) => `${k.p.name} (${k.type})`).join(", ");
+        const msg =
+          kits.length === 1
+            ? `RAM type mismatch: ${detail} vs motherboard ${mt} — choose ${mt} memory or a ${bad[0].type} board.`
+            : `${bad.length} of ${kits.length} memory kits do not match the motherboard (${mt}): ${detail} — use ${mt} kits only.`;
+        push("C2", "ram_type", "Memory type", "fail", msg, ["ram", "motherboard"]);
+      } else {
+        const msg =
+          kits.length === 1
+            ? `${mt} memory matches the motherboard.`
+            : `All ${kits.length} memory kits (${mt}) match the motherboard.`;
+        push("C2", "ram_type", "Memory type", "pass", msg, ["ram", "motherboard"]);
+      }
     }
   }
 
@@ -431,46 +538,72 @@ export function checkBuildDetailed(parts: BuildParts, opts: RigCheckOptions): Ri
     }
   }
 
-  // ---- C9 Storage interface ------------------------------------------------
+  // ---- C9 Storage interface (every drive must fit the board's M.2 / SATA) --
   {
-    const externalStorage = Boolean(storage) && !isInternalStorage(storage);
-    if (externalStorage) {
+    const externalDrives = drives.filter((d) => !isInternalStorage(d));
+    const kindOf = (d: PartProduct) => specStr(d, "kind")?.toLowerCase() ?? "";
+    const nvme = drives.filter((d) => kindOf(d).includes("nvme"));
+    const sata = drives.filter((d) => kindOf(d) && !kindOf(d).includes("nvme"));
+    if (externalDrives.length) {
       push(
         "C9",
         "storage_interface",
         "Storage interface",
         "fail",
-        `External or portable drives (${storage!.name}) connect over USB and cannot be the system drive — choose an internal NVMe or SATA drive.`,
+        `External or portable drives (${externalDrives.map((d) => d.name).join(", ")}) connect over USB and cannot be the system drive — choose an internal NVMe or SATA drive.`,
         ["storage", "motherboard"],
       );
-    } else if (!storage && !mobo) {
+    } else if (!drives.length && !mobo) {
       push("C9", "storage_interface", "Storage interface", "pending", "Choose a motherboard and storage to verify the drive interface.", ["storage", "motherboard"]);
-    } else if (!storage) {
+    } else if (!drives.length) {
       push("C9", "storage_interface", "Storage interface", "pending", "Choose storage (NVMe uses M.2, SATA uses SATA ports).", ["storage", "motherboard"]);
     } else if (!mobo) {
-      const kind = specStr(storage, "kind")?.toLowerCase() ?? "";
+      const kind = kindOf(storage!);
       push("C9", "storage_interface", "Storage interface", "pending", kind.includes("nvme") ? "Choose a motherboard with an M.2 slot for this NVMe drive." : "Choose a motherboard with a SATA port for this drive.", ["storage", "motherboard"]);
     } else {
-      const kind = specStr(storage, "kind")?.toLowerCase();
-      if (!kind) {
-        push("C9", "storage_interface", "Storage interface", "fail", `missing spec: storage.kind (${storage.name}) — pick a drive with a listed type.`, ["storage", "motherboard"]);
-      } else if (kind.includes("nvme")) {
-        const slots = specNum(mobo, "m2_slots");
-        if (slots === undefined) {
-          push("C9", "storage_interface", "Storage interface", "fail", `missing spec: motherboard.m2_slots (${mobo.name}) — pick a board with listed M.2 slots.`, ["storage", "motherboard"]);
-        } else if (slots < 1) {
-          push("C9", "storage_interface", "Storage interface", "fail", "motherboard has no M.2 slot for NVMe drive — pick a SATA SSD/HDD or a board with M.2.", ["storage", "motherboard"]);
-        } else {
-          push("C9", "storage_interface", "Storage interface", "pass", `Motherboard has ${slots} M.2 slot${slots === 1 ? "" : "s"} for this NVMe SSD.`, ["storage", "motherboard"]);
-        }
+      const missingKind = drives.find((d) => !kindOf(d));
+      if (missingKind) {
+        push("C9", "storage_interface", "Storage interface", "fail", `missing spec: storage.kind (${missingKind.name}) — pick a drive with a listed type.`, ["storage", "motherboard"]);
       } else {
+        const fails: string[] = [];
+        const slots = specNum(mobo, "m2_slots");
         const ports = specNum(mobo, "sata_ports");
-        if (ports === undefined) {
-          push("C9", "storage_interface", "Storage interface", "fail", `missing spec: motherboard.sata_ports (${mobo.name}) — pick a board with listed SATA ports.`, ["storage", "motherboard"]);
-        } else if (ports < 1) {
-          push("C9", "storage_interface", "Storage interface", "fail", "motherboard has no SATA ports for this drive — pick an NVMe SSD or a board with SATA.", ["storage", "motherboard"]);
-        } else {
+        if (nvme.length) {
+          if (slots === undefined) {
+            fails.push(`missing spec: motherboard.m2_slots (${mobo.name}) — pick a board with listed M.2 slots.`);
+          } else if (slots < nvme.length) {
+            fails.push(
+              nvme.length === 1 && slots === 0
+                ? "motherboard has no M.2 slot for NVMe drive — pick a SATA SSD/HDD or a board with M.2."
+                : `${nvme.length} NVMe drive${nvme.length === 1 ? " needs" : "s need"} ${nvme.length} M.2 slot${nvme.length === 1 ? "" : "s"} but ${mobo.name} has ${slots} — pick a board with more M.2 slots or use a SATA drive.`,
+            );
+          }
+        }
+        if (sata.length) {
+          if (ports === undefined) {
+            fails.push(`missing spec: motherboard.sata_ports (${mobo.name}) — pick a board with listed SATA ports.`);
+          } else if (ports < sata.length) {
+            fails.push(
+              sata.length === 1 && ports === 0
+                ? "motherboard has no SATA ports for this drive — pick an NVMe SSD or a board with SATA."
+                : `${sata.length} SATA drive${sata.length === 1 ? " needs" : "s need"} ${sata.length} SATA port${sata.length === 1 ? "" : "s"} but ${mobo.name} has ${ports} — use NVMe or a board with more SATA ports.`,
+            );
+          }
+        }
+        if (fails.length) {
+          push("C9", "storage_interface", "Storage interface", "fail", fails.join(" "), ["storage", "motherboard"]);
+        } else if (drives.length === 1 && nvme.length === 1) {
+          push("C9", "storage_interface", "Storage interface", "pass", `Motherboard has ${slots} M.2 slot${slots === 1 ? "" : "s"} for this NVMe SSD.`, ["storage", "motherboard"]);
+        } else if (drives.length === 1) {
           push("C9", "storage_interface", "Storage interface", "pass", `Motherboard has ${ports} SATA port${ports === 1 ? "" : "s"} for this drive.`, ["storage", "motherboard"]);
+        } else {
+          const totals = [
+            nvme.length ? `${nvme.length} NVMe (${slots} M.2 slot${slots === 1 ? "" : "s"})` : null,
+            sata.length ? `${sata.length} SATA (${ports} port${ports === 1 ? "" : "s"})` : null,
+          ]
+            .filter(Boolean)
+            .join(" and ");
+          push("C9", "storage_interface", "Storage interface", "pass", `Motherboard has room for all ${drives.length} drives: ${totals}.`, ["storage", "motherboard"]);
         }
       }
     }
@@ -491,20 +624,20 @@ export function checkBuildDetailed(parts: BuildParts, opts: RigCheckOptions): Ri
 
   // ---- C11 Stock -----------------------------------------------------------
   {
-    const selected = Object.values(parts).filter((p): p is PartProduct => Boolean(p));
+    const selected = allSelectedParts(parts);
     const out = selected.filter((p) => p.stock <= 0).map((p) => p.name);
     if (!selected.length) {
       push("C11", "stock", "Stock availability", "info", "No parts selected yet — stock is checked as you build.", []);
     } else if (out.length) {
-      push("C11", "stock", "Stock availability", "fail", `out of stock: ${joinNames(out)} — remove it and pick an in-stock alternative.`, selected.map((p) => p.category));
+      push("C11", "stock", "Stock availability", "fail", `out of stock: ${joinNames(out)} — remove it and pick an in-stock alternative.`, [...new Set(selected.map((p) => p.category))]);
     } else {
-      push("C11", "stock", "Stock availability", "pass", `All ${selected.length} selected part${selected.length === 1 ? " is" : "s are"} in stock.`, selected.map((p) => p.category));
+      push("C11", "stock", "Stock availability", "pass", `All ${selected.length} selected part${selected.length === 1 ? " is" : "s are"} in stock.`, [...new Set(selected.map((p) => p.category))]);
     }
   }
 
   // ---- C12 Budget ----------------------------------------------------------
   const total = totalOf(parts);
-  const itemCount = Object.values(parts).filter(Boolean).length;
+  const itemCount = allSelectedParts(parts).length;
   {
     const budget = opts.budgetBdt;
     if (budget == null) {
@@ -556,13 +689,31 @@ export function candidateCompatibility(
   parts: BuildParts,
   category: string,
   candidate: PartProduct,
-  opts: { requireGpu?: boolean } = {},
+  opts: { requireGpu?: boolean; mode?: "replace" | "add"; index?: number } = {},
 ): { compatible: boolean; reasons: string[] } {
   if (candidate.stock <= 0) return { compatible: false, reasons: ["Out of stock"] };
   const requireGpu = opts.requireGpu ?? false;
   const baseline = checkBuildDetailed(parts, { requireGpu, budgetBdt: null });
   const baselineFails = new Set(baseline.checks.filter((c) => c.status === "fail").map((c) => `${c.id}|${c.message}`));
-  const trial = checkBuildDetailed({ ...parts, [category]: candidate }, { requireGpu, budgetBdt: null });
+  let trialParts: BuildParts;
+  if (isMultiCategory(category)) {
+    const current = listCategory(parts, category);
+    if (opts.mode === "add") {
+      if (current.length >= MAX_MULTI) {
+        return { compatible: false, reasons: [`You can add up to ${MAX_MULTI} ${category === "ram" ? "memory kits" : "storage drives"}.`] };
+      }
+      trialParts = withCategoryList(parts, category, [...current, candidate]);
+    } else {
+      const index = Math.max(0, Math.min(opts.index ?? 0, Math.max(current.length - 1, 0)));
+      const next = [...current];
+      if (next.length) next[index] = candidate;
+      else next.push(candidate);
+      trialParts = withCategoryList(parts, category, next);
+    }
+  } else {
+    trialParts = withPrimaryPart(parts, category, candidate);
+  }
+  const trial = checkBuildDetailed(trialParts, { requireGpu, budgetBdt: null });
   const reasons = trial.checks
     .filter((c) => c.status === "fail" && PHYSICAL_RULES.has(c.rule) && c.categories.includes(category) && !baselineFails.has(`${c.id}|${c.message}`))
     .map((c) => c.message);

@@ -12,7 +12,37 @@ export const SLOT_KEYS = [
 ] as const;
 
 export type SlotKey = (typeof SLOT_KEYS)[number];
-export type PartsSelection = Partial<Record<SlotKey, string>>;
+
+/** Categories that accept more than one part (RAM kits, storage drives). */
+export const MULTI_SLOT_KEYS = ["ram", "storage"] as const;
+export const MAX_MULTI = 4;
+
+export function isMultiSlot(key: SlotKey): boolean {
+  return key === "ram" || key === "storage";
+}
+
+/**
+ * Builder selection by slot. RAM and storage hold an ordered list of IDs
+ * (primary first, up to MAX_MULTI); other slots hold a single ID.
+ */
+export type PartsSelection = Partial<Record<SlotKey, string | string[]>>;
+
+/** Ordered IDs selected for a slot (empty array when the slot is unfilled). */
+export function slotIds(parts: PartsSelection, key: SlotKey): string[] {
+  const value = parts[key];
+  if (!value) return [];
+  return Array.isArray(value) ? value.filter(Boolean) : [value];
+}
+
+/** Immutable update for one slot; non-multi slots keep a single ID, multi slots an ordered list. */
+export function setSlotIds(parts: PartsSelection, key: SlotKey, ids: string[]): PartsSelection {
+  const next: PartsSelection = { ...parts };
+  const clean = ids.filter(Boolean);
+  if (!clean.length) delete next[key];
+  else if (isMultiSlot(key)) next[key] = clean.slice(0, MAX_MULTI);
+  else next[key] = clean[0];
+  return next;
+}
 
 export const GPU_PROFILES = new Set(["gaming", "editing", "streaming", "3d"]);
 
@@ -58,13 +88,13 @@ export const SLOT_META: Record<SlotKey, SlotMeta> = {
     key: "ram",
     label: "Memory (RAM)",
     short: "memory",
-    guidance: "Match the motherboard: DDR4 or DDR5.",
+    guidance: "Match the motherboard: DDR4 or DDR5. Add up to 4 kits — every kit must match the board's memory type.",
   },
   storage: {
     key: "storage",
     label: "Storage",
     short: "storage",
-    guidance: "NVMe needs an M.2 slot; SATA needs a SATA port.",
+    guidance: "NVMe needs an M.2 slot; SATA needs a SATA port. Add up to 4 drives — RigCheck counts slots and ports.",
   },
   "graphics-card": {
     key: "graphics-card",
@@ -96,17 +126,50 @@ export function slotLabel(key: string): string {
   return SLOT_META[key as SlotKey]?.label ?? key.replace(/-/g, " ");
 }
 
-/** Serialise the selection as 8 comma-separated slots (empty string when a slot is unfilled). */
+/**
+ * Serialise the selection for the shareable `?parts=` query.
+ * Single-part selections keep the compact positional form (8 comma-separated
+ * slots). When any multi slot holds 2+ entries the keyed form is used instead,
+ * e.g. `processor:<id>,ram:<id>,ram:<id>,storage:<id>`.
+ */
 export function partsToQuery(parts: PartsSelection): string {
-  const list = SLOT_KEYS.map((k) => parts[k] ?? "");
+  const ids = (key: SlotKey) => slotIds(parts, key);
+  const hasMulti = MULTI_SLOT_KEYS.some((key) => ids(key).length > 1);
+  if (hasMulti) {
+    const tokens: string[] = [];
+    for (const key of SLOT_KEYS) for (const id of ids(key)) tokens.push(`${key}:${id}`);
+    return tokens.join(",");
+  }
+  const list = SLOT_KEYS.map((key) => ids(key)[0] ?? "");
   return list.some(Boolean) ? list.join(",") : "";
 }
 
-/** Inverse of partsToQuery. Tolerates a plain list of IDs by filling slots in order. */
+/**
+ * Inverse of partsToQuery. Understands the legacy positional list (8 slots or
+ * a plain ID list) and the keyed form (repeated `ram:` / `storage:` keys keep
+ * their order, up to MAX_MULTI).
+ */
 export function queryToParts(value: string | null | undefined): PartsSelection {
   if (!value) return {};
-  const tokens = value.split(",").map((t) => t.trim());
+  const tokens = value.split(",").map((t) => t.trim()).filter(Boolean);
   const out: PartsSelection = {};
+  const keyed = tokens.some((t) => t.includes(":"));
+  if (keyed) {
+    for (const token of tokens) {
+      const sep = token.indexOf(":");
+      if (sep < 0) continue;
+      const key = token.slice(0, sep) as SlotKey;
+      const id = token.slice(sep + 1).trim();
+      if (!SLOT_KEYS.includes(key) || !id || id.length > 64) continue;
+      if (isMultiSlot(key)) {
+        const current = slotIds(out, key);
+        if (current.length < MAX_MULTI) out[key] = [...current, id];
+      } else {
+        out[key] = id;
+      }
+    }
+    return out;
+  }
   if (tokens.length === SLOT_KEYS.length) {
     SLOT_KEYS.forEach((key, i) => {
       const id = tokens[i];
@@ -114,8 +177,7 @@ export function queryToParts(value: string | null | undefined): PartsSelection {
     });
     return out;
   }
-  const ids = tokens.filter(Boolean);
-  ids.forEach((id, i) => {
+  tokens.forEach((id, i) => {
     const key = SLOT_KEYS[i];
     if (key) out[key] = id;
   });
@@ -146,6 +208,8 @@ export interface RigCheckSummary {
 export interface BuilderCheckItem {
   category: SlotKey;
   categoryLabel: string;
+  /** 0 = primary part for the slot, 1.. = additional RAM kit / storage drive. */
+  slotIndex?: number;
   productId: string;
   name: string;
   slug: string | null;

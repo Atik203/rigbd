@@ -39,15 +39,20 @@ import { getIntentProvider, PROMPT_VERSION } from "./ai/provider";
 import { buildInvoicePdf } from "./invoice";
 import { buildPC } from "./builds/builder";
 import {
+  allSelectedParts,
   candidateCompatibility,
   CATEGORY_LABELS,
   checkBuildDetailed,
   COMPONENT_CATEGORIES,
   describePart,
+  isMultiCategory,
+  listCategory,
+  MAX_MULTI,
   requiredCategories,
   SLOT_ORDER,
   totalOf,
   validateBuild,
+  withPrimaryPart,
   type BuildParts,
   type PartProduct,
 } from "./builds/rigcheck";
@@ -1419,12 +1424,15 @@ export function registerRoutes(app: Express): void {
   const COMPONENT_SLUGS: string[] = [...COMPONENT_CATEGORIES];
   const componentCategoryEnum = z.enum(COMPONENT_CATEGORIES);
 
+  // RAM kits and storage drives accept one ID or an ordered list (primary first);
+  // other slots stay single. Arrays allow up to MAX_MULTI entries per category.
+  const multiIdsSchema = z.union([z.string().uuid(), z.array(z.string().uuid()).min(1).max(MAX_MULTI)]);
   const selectedItemsSchema = z.object({
     processor: z.string().uuid().optional(),
     motherboard: z.string().uuid().optional(),
-    ram: z.string().uuid().optional(),
+    ram: multiIdsSchema.optional(),
     "graphics-card": z.string().uuid().optional(),
-    storage: z.string().uuid().optional(),
+    storage: multiIdsSchema.optional(),
     psu: z.string().uuid().optional(),
     case: z.string().uuid().optional(),
     cooler: z.string().uuid().optional(),
@@ -1445,21 +1453,29 @@ export function registerRoutes(app: Express): void {
     };
   }
 
-  function buildParts(build: DbRow): Record<string, PartProduct> {
-    const parts: Record<string, PartProduct> = {};
+  function buildParts(build: DbRow): BuildParts {
+    const parts: BuildParts = {};
+    const ramExtras: PartProduct[] = [];
+    const storageExtras: PartProduct[] = [];
     for (const item of build.items as DbRow[]) {
-      parts[String(item.category_slug)] = {
+      const category = String(item.category_slug);
+      const part: PartProduct = {
         id: String(item.product_id),
         name: String(item.product_name),
         slug: item.product_slug as string | undefined,
         brand: (item.brand as string | null) ?? null,
         price: Number(item.price_snapshot),
         stock: Number(item.stock),
-        category: String(item.category_slug),
+        category,
         specs: (item.specs ?? {}) as Record<string, unknown>,
         imageUrl: ((item.image_urls as string[] | undefined)?.[0] ?? null) as string | null,
       };
+      if (category === "ram" && parts.ram) ramExtras.push(part);
+      else if (category === "storage" && parts.storage) storageExtras.push(part);
+      else parts[category] = part;
     }
+    if (ramExtras.length) parts.extraRam = ramExtras;
+    if (storageExtras.length) parts.extraStorage = storageExtras;
     return parts;
   }
 
@@ -1500,7 +1516,7 @@ export function registerRoutes(app: Express): void {
       join products p on p.id = bi.product_id
       join categories c on c.id = p.category_id
       where bi.build_id = ${id}
-      order by bi.id asc`;
+      order by bi.position asc, bi.id asc`;
     return attachCheck({ ...build, items });
   }
 
@@ -1525,15 +1541,26 @@ export function registerRoutes(app: Express): void {
     return null;
   }
 
-  /** Load selected component IDs from the catalog, enforcing category, active + approved. */
-  async function resolveSelectedParts(selected: Record<string, string | undefined>): Promise<{
+  /**
+   * Load selected component IDs from the catalog, enforcing category, active +
+   * approved. RAM and storage accept an ID or an ordered ID list (primary first);
+   * the first becomes the slot's primary part and the rest go to extraRam /
+   * extraStorage. Duplicate IDs are allowed so a builder can add the same kit twice.
+   */
+  async function resolveSelectedParts(selected: SelectedItems): Promise<{
     parts: BuildParts;
     categoryIdByProduct: Map<string, string>;
     unavailable: string[];
   }> {
-    const entries = Object.entries(selected).filter(
-      ([cat, id]) => COMPONENT_SLUGS.includes(cat) && typeof id === "string" && id.length > 0,
-    ) as Array<[string, string]>;
+    const entries: Array<[string, string]> = [];
+    for (const [cat, value] of Object.entries(selected)) {
+      if (!COMPONENT_SLUGS.includes(cat) || value == null) continue;
+      if (Array.isArray(value)) {
+        if (isMultiCategory(cat)) for (const id of value.slice(0, MAX_MULTI)) entries.push([cat, id]);
+      } else if (typeof value === "string" && value.length > 0) {
+        entries.push([cat, value]);
+      }
+    }
     const ids = [...new Set(entries.map(([, id]) => id))];
     if (!ids.length) return { parts: {}, categoryIdByProduct: new Map(), unavailable: [] };
     const rows = (await sql`
@@ -1544,28 +1571,41 @@ export function registerRoutes(app: Express): void {
         and c.slug in ${sql(COMPONENT_SLUGS)}`) as unknown as DbRow[];
     const byId = new Map(rows.map((r) => [String(r.id), r]));
     const parts: BuildParts = {};
+    const ramExtras: PartProduct[] = [];
+    const storageExtras: PartProduct[] = [];
     const categoryIdByProduct = new Map<string, string>();
     const unavailable: string[] = [];
     for (const [cat, id] of entries) {
       const row = byId.get(id);
       if (!row || String(row.category_slug) !== cat) {
-        unavailable.push(id);
+        if (!unavailable.includes(id)) unavailable.push(id);
         continue;
       }
-      parts[cat] = productLike(row);
+      const part = productLike(row);
       categoryIdByProduct.set(id, String(row.category_id));
+      if (cat === "ram") {
+        if (!parts.ram) parts.ram = part;
+        else ramExtras.push(part);
+      } else if (cat === "storage") {
+        if (!parts.storage) parts.storage = part;
+        else storageExtras.push(part);
+      } else {
+        parts[cat] = part;
+      }
     }
+    if (ramExtras.length) parts.extraRam = ramExtras;
+    if (storageExtras.length) parts.extraStorage = storageExtras;
     return { parts, categoryIdByProduct, unavailable };
   }
 
   /** Serialise a manual-builder check payload (used by live check + the builder UI). */
   function buildCheckPayload(parts: BuildParts, opts: { requireGpu: boolean; budgetBdt: number | null }) {
     const detailed = checkBuildDetailed(parts, { requireGpu: opts.requireGpu, budgetBdt: opts.budgetBdt });
-    const items = SLOT_ORDER.filter((cat) => parts[cat]).map((cat) => {
-      const p = parts[cat]!;
-      return {
+    const items = SLOT_ORDER.flatMap((cat) =>
+      listCategory(parts, cat).map((p, index) => ({
         category: cat,
         categoryLabel: CATEGORY_LABELS[cat] ?? cat,
+        slotIndex: index,
         productId: p.id,
         name: p.name,
         slug: p.slug ?? null,
@@ -1575,8 +1615,8 @@ export function registerRoutes(app: Express): void {
         imageUrl: p.imageUrl ?? null,
         specs: p.specs,
         reason: describePart(cat, p),
-      };
-    });
+      })),
+    );
     return {
       ok: detailed.ok,
       checks: detailed.checks,
@@ -1738,6 +1778,9 @@ export function registerRoutes(app: Express): void {
     compatibleOnly: z.boolean().optional().default(true),
     inStock: z.boolean().optional().default(true),
     filters: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+    // RAM/storage only: "replace" the part at slotIndex (default primary) or "add" another kit/drive.
+    mode: z.enum(["replace", "add"]).optional().default("replace"),
+    slotIndex: z.coerce.number().int().min(0).max(MAX_MULTI - 1).optional().default(0),
   });
 
   app.post("/api/v1/builds/parts", wrap(async (req, res) => {
@@ -1808,11 +1851,19 @@ export function registerRoutes(app: Express): void {
 
     // 3) Annotate every candidate with server-side compatibility against the current build.
     const { parts } = await resolveSelectedParts(input.selected);
-    const selectedId = parts[input.category]?.id ?? null;
+    const currentList = listCategory(parts, input.category);
+    const selectedId =
+      input.mode === "add"
+        ? null
+        : (currentList[Math.min(input.slotIndex, Math.max(currentList.length - 1, 0))]?.id ?? null);
     const now = Date.now();
     const annotated = rows.map((row) => {
       const p = productLike(row);
-      const compat = candidateCompatibility(parts, input.category, p, { requireGpu: input.requireGpu });
+      const compat = candidateCompatibility(parts, input.category, p, {
+        requireGpu: input.requireGpu,
+        mode: input.mode,
+        index: input.slotIndex,
+      });
       const compareRaw = row.compare_at_price != null ? Number(row.compare_at_price) : null;
       const dealLive = compareRaw !== null && compareRaw > p.price && (!row.deal_ends_at || new Date(String(row.deal_ends_at)).getTime() > now);
       return {
@@ -1905,10 +1956,12 @@ export function registerRoutes(app: Express): void {
       confidence: 1,
       missingFields: [],
     });
-    const usedCats = SLOT_ORDER.filter((cat) => parts[cat]);
-    const reasons: Record<string, string> = {};
-    for (const cat of usedCats) reasons[cat] = describePart(cat, parts[cat]!);
-    const rationale = usedCats.map((cat) => `${CATEGORY_LABELS[cat] ?? cat}: ${reasons[cat]}`).join("\n");
+    const usedCats = SLOT_ORDER.filter((cat) => listCategory(parts, cat).length > 0);
+    const rationale = usedCats
+      .flatMap((cat) =>
+        listCategory(parts, cat).map((part) => `${CATEGORY_LABELS[cat] ?? cat}: ${describePart(cat, part)} (${part.name})`),
+      )
+      .join("\n");
     const created = await sql.begin(async (tx) => {
       const [b] = await tx`
         insert into builds (user_id, public_slug, title, prompt_text, intent, rationale, warnings, total_price, model, prompt_version, is_public, source)
@@ -1916,10 +1969,13 @@ export function registerRoutes(app: Express): void {
                 ${detailed.total}, null, null, ${input.isPublic}, 'manual')
         returning *`;
       for (const cat of usedCats) {
-        const part = parts[cat]!;
-        await tx`
-          insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
-          values (${b.id}, ${categoryIdByProduct.get(part.id)!}, ${part.id}, ${part.price}, ${reasons[cat] ?? null})`;
+        const list = listCategory(parts, cat);
+        for (let i = 0; i < list.length; i++) {
+          const part = list[i];
+          await tx`
+            insert into build_items (build_id, category_id, product_id, price_snapshot, reason, position)
+            values (${b.id}, ${categoryIdByProduct.get(part.id)!}, ${part.id}, ${part.price}, ${describePart(cat, part)}, ${i})`;
+        }
       }
       return b;
     });
@@ -1976,11 +2032,12 @@ export function registerRoutes(app: Express): void {
                 ${tx.json(input.intent as never)}, ${rationale}, ${tx.json(result.warnings as never)},
                 ${result.total}, ${model}, ${promptVersion}, false, ${source})
         returning *`;
-      for (const [cat, part] of Object.entries(result.items)) {
+      for (const cat of SLOT_ORDER) {
+        const part = listCategory(result.items, cat)[0];
         if (!part) continue;
         await tx`
-          insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
-          values (${created.id}, ${categoryIdByPart.get(part.id)!}, ${part.id}, ${part.price}, ${result.reasons[cat] ?? null})`;
+          insert into build_items (build_id, category_id, product_id, price_snapshot, reason, position)
+          values (${created.id}, ${categoryIdByPart.get(part.id)!}, ${part.id}, ${part.price}, ${result.reasons[cat] ?? null}, 0)`;
       }
       if (extraction) {
         await tx`
@@ -2033,7 +2090,8 @@ export function registerRoutes(app: Express): void {
     const [src] = (await sql`select * from builds where id = ${req.params.id}`) as unknown as DbRow[];
     if (!src || (src.user_id !== req.user!.id && !src.is_public)) return fail(res, 404, "NOT_FOUND", "Build not found");
     const srcItems = (await sql`
-      select category_id, product_id, price_snapshot, reason from build_items where build_id = ${src.id}`) as unknown as DbRow[];
+      select category_id, product_id, price_snapshot, reason, position from build_items
+      where build_id = ${src.id} order by position asc, id asc`) as unknown as DbRow[];
     if (!srcItems.length) return fail(res, 409, "EMPTY_BUILD", "This build has no parts to duplicate.");
     const baseTitle = `${String(src.title ?? "Custom PC build")} (remix)`.slice(0, 160);
     const slug = await uniqueBuildSlug(baseTitle);
@@ -2046,8 +2104,8 @@ export function registerRoutes(app: Express): void {
         returning *`;
       for (const item of srcItems) {
         await tx`
-          insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
-          values (${b.id}, ${item.category_id}, ${item.product_id}, ${item.price_snapshot}, ${item.reason ?? null})`;
+          insert into build_items (build_id, category_id, product_id, price_snapshot, reason, position)
+          values (${b.id}, ${item.category_id}, ${item.product_id}, ${item.price_snapshot}, ${item.reason ?? null}, ${Number(item.position ?? 0)})`;
       }
       return b;
     });
@@ -2058,8 +2116,9 @@ export function registerRoutes(app: Express): void {
     const input = parse(z.object({ category: componentCategoryEnum }), req.body);
     const build = await loadBuild(req.params.id);
     if (!build || build.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Build not found");
-    const parts = buildParts(build) as BuildParts;
-    const current = parts[input.category];
+    const parts = buildParts(build);
+    const currentList = listCategory(parts, input.category);
+    const current = currentList[0];
     const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
     const budget = intent.budgetBdt ?? null;
     const baseTotal = totalOf(parts);
@@ -2071,7 +2130,8 @@ export function registerRoutes(app: Express): void {
     for (const row of rows) {
       const cand = productLike(row);
       if (current && cand.id === current.id) continue;
-      const trial = { ...parts, [input.category]: cand };
+      // Manual builds can carry extra RAM kits / drives: swapping replaces only the primary part.
+      const trial = withPrimaryPart(parts, input.category, cand);
       // Physical compatibility only here; budget impact is surfaced separately so the
       // UI can explain why a pricier swap is not selectable.
       const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: null });
@@ -2114,9 +2174,9 @@ export function registerRoutes(app: Express): void {
       return fail(res, 400, "INVALID_PART", "Product is not an available part for that category");
     }
     const cand = productLike(row);
-    const parts = buildParts(build) as BuildParts;
+    const parts = buildParts(build);
     const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
-    const trial = { ...parts, [input.category]: cand };
+    const trial = withPrimaryPart(parts, input.category, cand);
     const totalAfter = totalOf(trial);
     const budget = intent.budgetBdt ?? null;
     if (budget != null && totalAfter > budget) {
@@ -2125,10 +2185,11 @@ export function registerRoutes(app: Express): void {
     const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: null });
     if (!check.ok) return fail(res, 400, "RIGCHECK_FAILED", check.errors.join("; "));
     await sql.begin(async (tx) => {
-      await tx`delete from build_items where build_id = ${build.id} and category_id = ${row.category_id}`;
+      // Replace only the primary part; additional RAM kits / storage drives stay untouched.
+      await tx`delete from build_items where build_id = ${build.id} and category_id = ${row.category_id} and position = 0`;
       await tx`
-        insert into build_items (build_id, category_id, product_id, price_snapshot, reason)
-        values (${build.id}, ${row.category_id}, ${cand.id}, ${cand.price}, ${describePart(input.category, cand)})`;
+        insert into build_items (build_id, category_id, product_id, price_snapshot, reason, position)
+        values (${build.id}, ${row.category_id}, ${cand.id}, ${cand.price}, ${describePart(input.category, cand)}, 0)`;
       await tx`update builds set total_price = ${totalAfter}, updated_at = now() where id = ${build.id}`;
     });
     ok(res, { build: await loadBuild(build.id) });

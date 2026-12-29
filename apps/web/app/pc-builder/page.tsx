@@ -32,12 +32,16 @@ import { apiClient, getSession, type BuildView, type CartResult, type SessionUse
 import { emitCartChange } from "@/lib/cart-events";
 import {
   chooserItemToCheckItem,
+  isMultiSlot,
+  MAX_MULTI,
   partsToQuery,
   profileLabel,
   profileRequiresGpu,
   queryToParts,
+  setSlotIds,
   SLOT_KEYS,
   SLOT_META,
+  slotIds,
   USE_PROFILES,
   type BuilderCheckItem,
   type BuilderCheckResponse,
@@ -59,15 +63,34 @@ interface Draft {
   title: string;
 }
 
+function validId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 64;
+}
+
+/** Tolerant draft/remix sanitiser: multi slots accept a string (legacy) or up to MAX_MULTI IDs. */
 function sanitizeParts(value: unknown): PartsSelection {
   const out: PartsSelection = {};
   if (!value || typeof value !== "object") return out;
   const record = value as Record<string, unknown>;
   for (const key of SLOT_KEYS) {
-    const id = record[key];
-    if (typeof id === "string" && id.length > 0 && id.length <= 64) out[key] = id;
+    const raw = record[key];
+    if (isMultiSlot(key)) {
+      const list = (Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : []).filter(validId).slice(0, MAX_MULTI);
+      if (list.length) out[key] = list;
+    } else if (validId(raw)) {
+      out[key] = raw;
+    }
   }
   return out;
+}
+
+function cacheKey(category: string, productId: string): string {
+  return `${category}:${productId}`;
+}
+
+/** Compact count of every selected part, including additional RAM kits / storage drives. */
+function countSelected(parts: PartsSelection): number {
+  return SLOT_KEYS.reduce((count, key) => count + slotIds(parts, key).length, 0);
 }
 
 function slotIsRequired(key: SlotKey, check: BuilderCheckResponse | null, requireGpu: boolean): boolean {
@@ -97,8 +120,8 @@ export default function PcBuilderPage() {
   const [checking, setChecking] = useState(true);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [checkRetry, setCheckRetry] = useState(0);
-  const [itemCache, setItemCache] = useState<Partial<Record<SlotKey, BuilderCheckItem>>>({});
-  const [chooserCategory, setChooserCategory] = useState<SlotKey | null>(null);
+  const [itemCache, setItemCache] = useState<Record<string, BuilderCheckItem>>({});
+  const [chooser, setChooser] = useState<{ category: SlotKey; mode: "replace" | "add"; index: number } | null>(null);
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
   const [savedBuild, setSavedBuild] = useState<BuildView | null>(null);
   const [busy, setBusy] = useState<"saving" | "adding" | "sharing" | null>(null);
@@ -153,9 +176,10 @@ export default function PcBuilderPage() {
           const data = await apiClient<{ build: BuildView }>(`/api/v1/builds/${encodeURIComponent(remix)}`);
           const fromBuild: PartsSelection = {};
           for (const item of data.build.items) {
-            if ((SLOT_KEYS as readonly string[]).includes(item.category_slug)) {
-              fromBuild[item.category_slug as SlotKey] = item.product_id;
-            }
+            if (!(SLOT_KEYS as readonly string[]).includes(item.category_slug)) continue;
+            const cat = item.category_slug as SlotKey;
+            const existing = slotIds(fromBuild, cat);
+            fromBuild[cat] = isMultiSlot(cat) ? [...existing, item.product_id].slice(0, MAX_MULTI) : item.product_id;
           }
           const primary = typeof data.build.intent?.primaryUse === "string" ? data.build.intent.primaryUse : "";
           const intentBudget = data.build.intent?.budgetBdt;
@@ -176,9 +200,14 @@ export default function PcBuilderPage() {
           );
           const cat = data.product.category_slug as SlotKey;
           if ((SLOT_KEYS as readonly string[]).includes(cat)) {
+            // Pinning replaces the slot's primary part; existing additional RAM/storage entries are kept.
+            const existing = slotIds(initial.parts, cat);
+            const pinned = isMultiSlot(cat)
+              ? [data.product.id, ...existing.slice(1).filter((id) => id !== data.product.id)].slice(0, MAX_MULTI)
+              : [data.product.id];
             initial = {
               ...initial,
-              parts: { ...initial.parts, [cat]: data.product.id },
+              parts: setSlotIds(initial.parts, cat, pinned),
               profile: cat === "graphics-card" ? "gaming" : initial.profile,
             };
             nextNotice = `Pinned ${data.product.name} into your build. Fill the remaining slots to run RigCheck.`;
@@ -235,23 +264,19 @@ export default function PcBuilderPage() {
         const remove = new Set(data.unavailableIds);
         const nextParts: PartsSelection = {};
         for (const key of SLOT_KEYS) {
-          const id = selection[key];
-          if (id && !remove.has(id)) nextParts[key] = id;
+          const kept = slotIds(selection, key).filter((id) => !remove.has(id));
+          if (kept.length) nextParts[key] = isMultiSlot(key) ? kept : kept[0];
         }
         setParts(nextParts);
-        setItemCache((prev) => {
-          const next = { ...prev };
-          for (const key of SLOT_KEYS) if (!nextParts[key]) delete next[key];
-          return next;
-        });
+        setChooser(null);
         setSavedBuild(null);
         setNotice("Some saved parts are no longer available and were removed. RigCheck is re-running.");
         toast.warning("Some parts are no longer available", { description: "They were removed from your draft — RigCheck is re-running." });
         return;
       }
       setCheck(data);
-      const cache: Partial<Record<SlotKey, BuilderCheckItem>> = {};
-      for (const item of data.items) cache[item.category] = item;
+      const cache: Record<string, BuilderCheckItem> = {};
+      for (const item of data.items) cache[cacheKey(item.category, item.productId)] = item;
       setItemCache(cache);
     } catch (err) {
       if (seq !== seqRef.current) return;
@@ -294,26 +319,40 @@ export default function PcBuilderPage() {
     markDraftChanged();
   }
 
+  function openChooser(category: SlotKey, mode: "replace" | "add" = "replace", index = 0) {
+    setChooser({ category, mode, index });
+  }
+
   function handleSelect(category: SlotKey, item: ChooserItem) {
-    setParts((prev) => ({ ...prev, [category]: item.id }));
-    setItemCache((prev) => ({ ...prev, [category]: chooserItemToCheckItem(item) }));
-    setChooserCategory(null);
+    setParts((prev) => {
+      const ids = slotIds(prev, category);
+      if (!isMultiSlot(category)) return setSlotIds(prev, category, [item.id]);
+      if (chooser?.category === category && chooser.mode === "add") {
+        if (ids.length >= MAX_MULTI) return prev;
+        return setSlotIds(prev, category, [...ids, item.id]);
+      }
+      // Replace the part at the target position (0 = primary kit/drive).
+      const index = chooser?.category === category ? chooser.index : 0;
+      if (!ids.length) return setSlotIds(prev, category, [item.id]);
+      const next = [...ids];
+      next[Math.min(index, ids.length - 1)] = item.id;
+      return setSlotIds(prev, category, next);
+    });
+    setItemCache((prev) => ({ ...prev, [cacheKey(category, item.id)]: chooserItemToCheckItem(item) }));
+    setChooser(null);
     markDraftChanged();
     setError(null);
     setNotice(null);
   }
 
-  function handleRemove(category: SlotKey) {
+  function handleRemove(category: SlotKey, index = 0) {
     setParts((prev) => {
-      const next = { ...prev };
-      delete next[category];
-      return next;
+      if (!isMultiSlot(category)) return setSlotIds(prev, category, []);
+      // Removing the primary promotes the next kit/drive; removing an extra keeps the rest.
+      const next = slotIds(prev, category).filter((_, i) => i !== index);
+      return setSlotIds(prev, category, next);
     });
-    setItemCache((prev) => {
-      const next = { ...prev };
-      delete next[category];
-      return next;
-    });
+    setChooser(null);
     markDraftChanged();
     setError(null);
     setNotice(null);
@@ -322,6 +361,7 @@ export default function PcBuilderPage() {
   function resetDraft() {
     setParts({});
     setItemCache({});
+    setChooser(null);
     setProfile("general");
     setBudgetInput("");
     setTitle("");
@@ -459,7 +499,8 @@ export default function PcBuilderPage() {
     savedBuild?.is_public && savedBuild.public_slug && typeof window !== "undefined"
       ? `${window.location.origin}/build/${savedBuild.public_slug}`
       : null;
-  const selectedItemCount = Object.values(itemCache).filter(Boolean).length;
+  const selectedItemCount = countSelected(parts);
+  const filledRequiredCount = check?.required.filter((k) => slotIds(parts, k as SlotKey).length > 0).length ?? 0;
   const total = check?.total ?? 0;
   const budgetTotal = budgetBdt ?? 0;
   const overBudget = Boolean(budgetBdt && total > budgetBdt);
@@ -578,7 +619,7 @@ export default function PcBuilderPage() {
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {selectedItemCount === 0
                     ? "Pick parts in any order — compatibility updates live."
-                    : `${selectedItemCount} part${selectedItemCount === 1 ? "" : "s"} selected${check?.required.length ? ` · ${check.required.filter((k) => Boolean(parts[k as SlotKey])).length} of ${check.required.length} required slots filled` : ""}`}
+                    : `${selectedItemCount} part${selectedItemCount === 1 ? "" : "s"} selected${check?.required.length ? ` · ${filledRequiredCount} of ${check.required.length} required slots filled` : ""}`}
                 </p>
               </div>
               {currentQuery ? (
@@ -614,14 +655,17 @@ export default function PcBuilderPage() {
             <ol className="mt-4 flex flex-col gap-3">
               {SLOT_KEYS.map((key, index) => {
                 const meta = SLOT_META[key];
-                const hasSelection = Boolean(parts[key]);
-                const item = hasSelection ? itemCache[key] : undefined;
+                const ids = slotIds(parts, key);
+                const multi = isMultiSlot(key);
+                const primaryId = ids[0];
+                const item = primaryId ? itemCache[cacheKey(key, primaryId)] : undefined;
                 const required = slotIsRequired(key, check, requireGpu);
                 const badgeClass = required
                   ? "border-primary/40 bg-primary/10 text-primary-ink"
                   : "border-border bg-surface-2 text-muted-foreground";
+                const addLabel = key === "ram" ? "Add another memory kit" : "Add another storage drive";
 
-                if (!hasSelection) {
+                if (!primaryId) {
                   return (
                     <li key={key}>
                       <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-dashed border-border-strong bg-background/40 p-3 sm:flex-nowrap sm:p-4">
@@ -641,7 +685,7 @@ export default function PcBuilderPage() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => setChooserCategory(key)}
+                          onClick={() => openChooser(key, "replace", 0)}
                           className="ml-auto shrink-0"
                           aria-label={`Choose ${meta.short}`}
                         >
@@ -701,15 +745,15 @@ export default function PcBuilderPage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => setChooserCategory(key)}
+                            onClick={() => openChooser(key, "replace", 0)}
                             aria-label={`Change ${meta.short}`}
                           >
                             Change
                           </Button>
                           <button
                             type="button"
-                            onClick={() => handleRemove(key)}
-                            aria-label={`Remove ${meta.label}`}
+                            onClick={() => handleRemove(key, 0)}
+                            aria-label={multi && ids.length > 1 ? `Remove ${meta.label} and promote the next one` : `Remove ${meta.label}`}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-border text-muted-foreground hover:border-destructive hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <X className="size-4" aria-hidden="true" />
@@ -717,6 +761,99 @@ export default function PcBuilderPage() {
                         </div>
                       </div>
                     </div>
+
+                    {multi && ids.slice(1).map((id, extraIndex) => {
+                      const slotIndex = extraIndex + 1;
+                      const extra = itemCache[cacheKey(key, id)];
+                      return (
+                        <div
+                          key={`${key}-extra-${slotIndex}-${id}`}
+                          className="mt-2 flex flex-wrap items-start gap-3 rounded-[var(--radius)] border border-border bg-surface-1 p-3 sm:ml-12 sm:flex-nowrap sm:gap-4 sm:p-4"
+                        >
+                          <Link
+                            href={extra?.slug ? `/products/${extra.slug}` : "#"}
+                            prefetch={false}
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-control)] border border-border bg-white sm:h-16 sm:w-16"
+                          >
+                            <ProductImage src={extra?.imageUrl ?? null} alt={extra?.name ?? meta.label} sizes="64px" className="object-contain p-1.5" compact />
+                          </Link>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="tag text-muted-foreground">
+                                {meta.label} · additional {key === "ram" ? "kit" : "drive"} {slotIndex}
+                              </span>
+                              {extra && extra.stock <= 0 ? (
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-destructive">Out of stock</span>
+                              ) : null}
+                            </div>
+                            {extra ? (
+                              <>
+                                <Link
+                                  href={`/products/${extra.slug ?? ""}`}
+                                  prefetch={false}
+                                  className="mt-0.5 block text-sm font-semibold leading-snug hover:underline sm:text-[0.95rem]"
+                                >
+                                  {extra.name}
+                                </Link>
+                                <p className="mt-0.5 text-xs text-muted-foreground">{extra.reason}</p>
+                                <div className="mt-1.5 flex items-center gap-2.5 sm:hidden">
+                                  <span className="tabular font-mono text-sm font-bold">{formatBDT(extra.price)}</span>
+                                  <span className="text-[11px] text-muted-foreground">{extra.stock > 0 ? "In stock" : "Out of stock"}</span>
+                                </div>
+                              </>
+                            ) : (
+                              <p className="mt-1 text-sm text-muted-foreground">Checking part details…</p>
+                            )}
+                          </div>
+                          <div className="ml-auto flex shrink-0 flex-col items-end gap-1.5">
+                            <p className="tabular hidden font-mono text-sm font-bold sm:block sm:text-base">{extra ? formatBDT(extra.price) : "…"}</p>
+                            <p className="hidden text-[11px] text-muted-foreground sm:block">
+                              {extra ? (extra.stock > 0 ? `${extra.stock} in stock` : "Out of stock") : ""}
+                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openChooser(key, "replace", slotIndex)}
+                                aria-label={`Change additional ${meta.short} ${slotIndex}`}
+                              >
+                                Change
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemove(key, slotIndex)}
+                                aria-label={`Remove additional ${meta.label} ${slotIndex}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-border text-muted-foreground hover:border-destructive hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <X className="size-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {multi && ids.length > 0 && ids.length < MAX_MULTI ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:ml-12">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openChooser(key, "add", ids.length)}
+                          aria-label={addLabel}
+                        >
+                          <Plus aria-hidden="true" /> {addLabel}
+                        </Button>
+                        <span className="text-[11px] text-muted-foreground">
+                          {key === "ram"
+                            ? `${ids.length} of ${MAX_MULTI} kits — every kit must match the board's memory type.`
+                            : `${ids.length} of ${MAX_MULTI} drives — RigCheck checks M.2 slots and SATA ports for all drives.`}
+                        </span>
+                      </div>
+                    ) : null}
                   </li>
                 );
               })}
@@ -735,7 +872,7 @@ export default function PcBuilderPage() {
                 <p className="tabular mt-1 font-mono text-3xl font-bold leading-none">{formatBDT(total)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {check ? `${check.itemCount} part${check.itemCount === 1 ? "" : "s"} selected` : "No parts yet"}
-                  {check?.required.length ? ` · ${check.required.filter((k) => Boolean(parts[k as SlotKey])).length} of ${check.required.length} required` : ""}
+                  {check?.required.length ? ` · ${filledRequiredCount} of ${check.required.length} required` : ""}
                 </p>
               </div>
               {checking || !check ? (
@@ -933,14 +1070,16 @@ export default function PcBuilderPage() {
         </aside>
       </div>
 
-      {chooserCategory ? (
+      {chooser ? (
         <PartChooser
-          key={chooserCategory}
-          category={chooserCategory}
+          key={`${chooser.category}:${chooser.mode}:${chooser.index}`}
+          category={chooser.category}
           selected={parts}
           requireGpu={requireGpu}
-          hasCurrent={Boolean(parts[chooserCategory])}
-          onClose={() => setChooserCategory(null)}
+          hasCurrent={chooser.mode === "replace" && Boolean(slotIds(parts, chooser.category)[chooser.index])}
+          mode={chooser.mode}
+          slotIndex={chooser.index}
+          onClose={() => setChooser(null)}
           onSelect={handleSelect}
         />
       ) : null}
