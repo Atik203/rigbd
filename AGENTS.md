@@ -14,7 +14,7 @@ engine turn that intent (or a manual selection in `/pc-builder`) into a
 compatible build. Compatibility, pricing, stock, checkout and permissions are
 always server-authoritative code.
 
-## Current state (25 Dec 2026)
+## Current state (30 Dec 2026)
 
 - **Live:** web <https://rigbd-web.vercel.app/> · API `rigbd-api.vercel.app` ·
   repo `Atik203/rigbd` is **public**. Overall blueprint completion **~85%**
@@ -41,14 +41,18 @@ always server-authoritative code.
   Data Cache, 30–300 s); private reads use `apiServer()` (`no-store`); public
   API GETs call `cachePublic(res, sMaxAge)` for Vercel CDN headers.
 - **Security:** production demo passwords and `JWT_SECRET` /
-  `JWT_REFRESH_SECRET` rotated 23 Dec 2026; seed scripts require
-  `DEMO_*_PASSWORD`; legacy `seller1..4` inactive; GitHub secret scanning +
-  push protection, Dependabot security updates, private vulnerability
-  reporting; Vitest 5.1.2 with 0 open Dependabot alerts.
+  `JWT_REFRESH_SECRET` rotated 23 Dec 2026; legacy `seller1..4` inactive.
+  Wave 1 (30 Dec 2026): per-request nonce CSP + security headers
+  (`apps/web/proxy.ts`, `next.config.ts`), restricted `next/image` hosts, API
+  request ids + sanitized 5xx errors, verified-purchase reviews (one per
+  user/product), `ALLOW_DEMO_SEED` seed guard, CodeQL workflow. GitHub secret
+  scanning + push protection, Dependabot security updates, private
+  vulnerability reporting; Vitest 5.1.2 with 0 open Dependabot alerts.
 - **Deploy:** Vercel `rigbd-web` + `rigbd-api` build **only** from `production`;
   preview deployments are disabled (`previewDeploymentsDisabled: true`) so
   `main` and Dependabot pushes never create Vercel builds. `main` mirrors
-  `production` for CI.
+  `production` for CI. `production` is protected (required CI check
+  `typecheck-build`, no force-push or deletion, enforced for admins).
 - **Phases 0–3 live:** monorepo + 6 migrations, 1,655 SKUs, COD/Stripe, PDF
   invoices, Google OAuth (real sign-in linked), admin + fulfilment console,
   both builders, real-model eval in `docs/ai-evaluation.md`.
@@ -67,8 +71,10 @@ always server-authoritative code.
 4. **Database:** schema changes are SQL migrations in `supabase/migrations/`.
    Hosted Supabase mutations need explicit user approval (`--yes`). Keep RLS on
    with no public policies; the API is the only data door.
-5. **Secrets:** never hardcode credentials or commit `.env.local`. Seed scripts
-   read `DEMO_*_PASSWORD` from env. `.env.example` holds placeholders only.
+5. **Secrets & seeds:** never hardcode credentials or commit `.env.local`. Seed
+   scripts read `DEMO_*_PASSWORD` from env and refuse to run unless
+   `ALLOW_DEMO_SEED=true` is set explicitly for that command. `.env.example`
+   holds placeholders only.
 6. **Verify before claiming done:** run the checks below and report exact
    results; record failures honestly.
 7. **Keep docs current:** update `CHANGELOG.md`, `docs/PROMPTS.md` whenever AI
@@ -83,9 +89,13 @@ apps/web/            Next.js 16 App Router · React 19 · TS strict · Tailwind 
                      + robots.ts, sitemap.ts (SEO/ISR)
   components/        header, home, PDP/Spec Bench, catalog filters, builder, admin shell, ui primitives
   lib/               api.ts (apiServer / apiServerCached / apiClient), catalog-filters, pdp/*, seo.ts, format
-  lib/server/        header-data.ts (user-aware chrome)
+  lib/server/        header-data.ts (user-aware chrome), nonce.ts (CSP nonce for JSON-LD)
+  proxy.ts           per-request nonce CSP for HTML documents (Next 16 proxy)
+  next.config.ts     security headers + next/image host allowlist
 apps/api/            Express 4 + TS on Vercel serverless (sin1)
   src/routes.ts      all /api/v1 routes, ok/fail envelope, cachePublic
+  src/http.ts        x-request-id context helper
+  src/index.ts       middleware, JSON limit, sanitized errorHandler
   src/auth.ts        bcrypt + JWT cookie + requireAuth/requireRole (DB-checked)
   src/catalog-facets.ts  facet engine + spec filter parsing (pure, tested)
   src/builds/        rigcheck.ts, builder.ts, tests
@@ -93,13 +103,13 @@ apps/api/            Express 4 + TS on Vercel serverless (sin1)
   src/payments.ts    Stripe + COD provider, signed webhook, reconcile, refunds
   src/invoice.ts     pdf-lib invoice
   src/google-oauth.ts OAuth helpers
-  src/seed/          catalog, merch, team seeds (env-driven passwords)
+  src/seed/          catalog, merch, team seeds (env-driven passwords; guard.ts ALLOW_DEMO_SEED)
 packages/shared/     Zod schemas + ApiResult types (@rigbd/shared)
 supabase/            config + migrations/ (hosted only; no Docker locally)
 research/            research summaries + published seed catalog; scripts/research/ collectors
 docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evaluation.md,
                      DEMO_SCRIPT.md, DATA_SOURCES.md, screenshots/, assets/
-.github/             CI (typecheck → lint → test → build), Dependabot, templates, CODEOWNERS
+.github/             CI (typecheck → lint → test → build), CodeQL, Dependabot, templates, CODEOWNERS
 ```
 
 ## Commands
@@ -110,11 +120,11 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
 | Dev API / web | `pnpm dev:api` (4000, `tsx watch`) / `pnpm dev:web` (3000) |
 | Typecheck (all) | `pnpm typecheck` |
 | Web lint | `pnpm --filter @rigbd/web lint` |
-| Unit tests | `pnpm test` (Vitest, 46 tests) |
+| Unit tests | `pnpm test` (Vitest, 50 tests) |
 | Production build | `pnpm build` |
 | AI eval (real model) | `pnpm --filter @rigbd/api eval:ai` (writes `docs/ai-evaluation.md`) |
-| Catalog seed | `pnpm seed` |
-| Team seed | `pnpm --filter @rigbd/api seed:team` |
+| Catalog seed | `$env:ALLOW_DEMO_SEED='true'; pnpm seed` (bash: `ALLOW_DEMO_SEED=true pnpm seed`) |
+| Team seed | `$env:ALLOW_DEMO_SEED='true'; pnpm --filter @rigbd/api seed:team` |
 | Merch seed | `pnpm --filter @rigbd/api seed:merch` |
 | Migration push | `$env:SUPABASE_DB_PASSWORD=$PW; supabase db push --remote --password $PW --yes` |
 | Offline API | `$env:LLM_PROVIDER='mock'; pnpm --filter @rigbd/api exec tsx src/index.ts` |
@@ -123,7 +133,17 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
 
 - **API contract:** REST under `/api/v1`; responses `{ ok: true, data }` or
   `{ ok: false, error: { code, message } }`; validate inputs with Zod (shared
-  schemas in `@rigbd/shared`); never leak raw DB/Stripe errors.
+  schemas in `@rigbd/shared`); every response carries `x-request-id`
+  (`apps/api/src/http.ts`); 5xx returns a generic message + `requestId` and logs
+  details server-side — never leak raw DB/Stripe errors.
+- **Web security:** `apps/web/proxy.ts` sets a per-request nonce CSP for HTML
+  (scripts: nonce + `strict-dynamic` + Stripe.js; frames/connect Stripe; images
+  `https:` for reference photos); `next.config.ts` sets nosniff, X-Frame-Options
+  DENY, Referrer-Policy and Permissions-Policy. Every inline script (theme init
+  in `app/layout.tsx`, JSON-LD via `getNonce()`) needs the nonce. `next/image`
+  allows only the catalog's 7 retailer hosts + `*.supabase.co` — extend the
+  allowlist in `next.config.ts` when a host is added, never use `**`. Reviews
+  require a delivered, non-refunded purchase and are one per user/product.
 - **Database:** hosted Supabase only. `apps/api/src/db.ts` uses postgres.js
   `max: 1` + `serializeSql()` for Supavisor's transaction pooler — keep it.
   Payment/order/stock writes are transactional. `loadOrder` currently has N+1
@@ -159,6 +179,8 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
   pages stay `noindex, nofollow`. `NEXT_PUBLIC_SITE_URL` overrides the origin.
 - **Deploy:** push to `production`, then `production:main`; keep local `main`
   synced. Never re-enable preview deployments on Vercel for this repo.
+  `production` is protected (no force-push/deletion); fix forward with normal
+  commits instead of rewriting deployed history.
 - **UI:** reuse the "solder-mask & silkscreen" tokens and `components/ui`
   primitives; verify 375 px and 1280 px (no overflow, visible focus);
   light/dark themes; respect `prefers-reduced-motion`; use Sonner toasts for
@@ -175,7 +197,8 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
 | Build Advisor + manual builder | `apps/api/src/builds/*`, `ai/*`, `routes.ts` · `apps/web/app/build-advisor|pc-builder|account/builds|build/[slug]`, `components/builder/*`, `lib/builder.ts` |
 | Admin / fulfilment / team | `apps/web/app/admin/*`, `components/admin/*` · API `/admin/*` routes |
 | SEO / caching / sitemap | `apps/web/lib/seo.ts`, `app/robots.ts`, `app/sitemap.ts`, `lib/api.ts`, `lib/server/header-data.ts` · `routes.ts` `cachePublic` |
-| Seeds / migrations | `apps/api/src/seed/*`, `supabase/migrations/*`, `research/raw/seed_catalog_v3.json` |
+| Security headers / CSP / image hosts | `apps/web/proxy.ts`, `next.config.ts`, `app/layout.tsx`, `lib/server/nonce.ts` · API `src/http.ts`, `src/index.ts` |
+| Seeds / migrations | `apps/api/src/seed/*` (`guard.ts`), `supabase/migrations/*`, `research/raw/seed_catalog_v3.json` |
 
 ## Prompt workflow (refine → execute → log)
 
@@ -191,12 +214,15 @@ include secrets or live passwords.
 
 ## Verification and release checklist
 
-1. `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm test` (expect 46/46),
+1. `pnpm typecheck`, `pnpm --filter @rigbd/web lint`, `pnpm test` (expect 50/50),
    `pnpm build`. For sitemap/caching changes also verify the build route table
    shows `○ /sitemap.xml` with 1,679 `<loc>` entries.
-2. UI: check 375 px and 1280 px (overflow, focus, light/dark where relevant).
+2. UI: check 375 px and 1280 px (overflow, focus, light/dark where relevant);
+   after header/CSP changes confirm scripts have nonces and the browser console
+   shows zero CSP violations (including Stripe Payment Element on an order).
 3. Local API smoke when routes change (`curl`/Node probes); for cached routes
-   confirm `Cache-Control` on public GETs and none on auth/404s.
+   confirm `Cache-Control` on public GETs and none on auth/404s; 5xx bodies must
+   not contain raw error text.
 4. Commit in focused conventional commits; push `production`, then
    `production:main`; confirm local `main` matches.
 5. Wait for GitHub CI (green on both branches) and Vercel production
