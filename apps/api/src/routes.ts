@@ -11,6 +11,7 @@ import {
   type ApiResult,
 } from "@rigbd/shared";
 import type { Express, NextFunction, Request, Response } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 
 import { AUTH_COOKIE, type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
@@ -22,11 +23,22 @@ import {
 } from "./catalog-facets";
 import { getDb } from "./db";
 import { requestIdOf } from "./http";
+import { recordOrderEvent } from "./order-events";
+import {
+  canReturnAction,
+  defaultReturnRefund,
+  isFullyRefunded,
+  refundExceeds,
+  refundableRemaining,
+  RETURN_TRANSITIONS,
+  roundBdt,
+} from "./orders-helpers";
 import {
   cancelStripePaymentIntent,
   confirmOrderPaid,
   createPaymentIntent,
   paymentMode,
+  refundStripeAmount,
   refundStripePayment,
   resumeOrCreatePaymentIntent,
   syncStripePayment,
@@ -71,6 +83,37 @@ import {
   verifyOAuthState,
   type GoogleProfile,
 } from "./google-oauth";
+
+// Rate limiters for the Wave 2A return/refund/staff-order endpoints. They run
+// before auth so the authorization lookup is covered too, and are keyed by the
+// client IP (index.ts sets `trust proxy` = 1 for the Vercel proxy).
+const ipRateKey = (req: Request) => ipKeyGenerator(req.ip ?? "127.0.0.1");
+
+/** Customer return requests: 20 per 10 minutes per client IP. */
+const returnRequestLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: ipRateKey,
+  message: {
+    ok: false,
+    error: { code: "RATE_LIMITED", message: "Too many return requests. Please wait a few minutes and try again." },
+  },
+});
+
+/** Team order/returns/refund/notes endpoints: 120 requests per minute per client IP. */
+const teamOrderActionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: ipRateKey,
+  message: {
+    ok: false,
+    error: { code: "RATE_LIMITED", message: "Too many requests. Please slow down and try again shortly." },
+  },
+});
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbRow = Record<string, any>;
@@ -138,18 +181,73 @@ export function registerRoutes(app: Express): void {
     return role === "admin" || role === "manager" || role === "staff";
   }
 
-  async function loadOrder(id: string): Promise<DbRow | null> {
+  type OrderLoadOptions = { events?: boolean; includeInternal?: boolean };
+
+  /**
+   * Hydrate one or many orders in a fixed number of queries (no per-order or
+   * per-shipment fan-out): sub_orders + items, optional dated events (customer
+   * only unless includeInternal), return requests and the refund ledger.
+   */
+  async function decorateOrders(orders: DbRow[], opts: OrderLoadOptions = {}): Promise<DbRow[]> {
+    if (!orders.length) return [];
+    const ids = orders.map((o) => String(o.id));
+    const wantEvents = opts.events !== false;
+    const [subs, items, events, returns, refunds] = (await Promise.all([
+      sql`select so.*, s.shop_name as seller_shop_name from sub_orders so left join sellers s on s.id = so.seller_id
+          where so.order_id in ${sql(ids)} order by so.created_at asc`,
+      sql`select * from order_items where order_id in ${sql(ids)} order by created_at asc`,
+      wantEvents
+        ? opts.includeInternal
+          ? sql`select id, order_id, type, message, visibility, actor_role, metadata, created_at from order_events
+                where order_id in ${sql(ids)} order by created_at asc, id asc`
+          : sql`select id, order_id, type, message, visibility, actor_role, metadata, created_at from order_events
+                where order_id in ${sql(ids)} and visibility = 'customer' order by created_at asc, id asc`
+        : Promise.resolve([] as DbRow[]),
+      sql`select r.id, r.order_id, r.order_item_id, r.quantity, r.reason, r.status, r.staff_note, r.refund_amount,
+                 r.created_at, r.updated_at, r.resolved_at, oi.name_snapshot as item_name, oi.price_snapshot as item_price
+          from return_requests r left join order_items oi on oi.id = r.order_item_id
+          where r.order_id in ${sql(ids)} order by r.created_at desc`,
+      sql`select id, order_id, order_item_id, return_request_id, amount, reason, provider, provider_refund_id, created_at
+          from refunds where order_id in ${sql(ids)} order by created_at desc`,
+    ])) as unknown as [DbRow[], DbRow[], DbRow[], DbRow[], DbRow[]];
+
+    const group = (rows: DbRow[], key: string) => {
+      const map = new Map<string, DbRow[]>();
+      for (const row of rows) {
+        const k = String(row[key]);
+        const list = map.get(k);
+        if (list) list.push(row);
+        else map.set(k, [row]);
+      }
+      return map;
+    };
+    const itemsBySub = group(items, "sub_order_id");
+    for (const sub of subs) sub.items = itemsBySub.get(String(sub.id)) ?? [];
+    const subsByOrder = group(subs, "order_id");
+    const eventsByOrder = group(events, "order_id");
+    const returnsByOrder = group(returns, "order_id");
+    const refundsByOrder = group(refunds, "order_id");
+    return orders.map((order) => {
+      const oid = String(order.id);
+      const orderRefunds = refundsByOrder.get(oid) ?? [];
+      const refundTotal = roundBdt(orderRefunds.reduce((sum, r) => sum + Number(r.amount ?? 0), 0));
+      return {
+        ...order,
+        sub_orders: subsByOrder.get(oid) ?? [],
+        ...(wantEvents ? { events: eventsByOrder.get(oid) ?? [] } : {}),
+        returns: returnsByOrder.get(oid) ?? [],
+        refunds: orderRefunds,
+        refund_total: refundTotal,
+        refundable_remaining: refundableRemaining(Number(order.total ?? 0), refundTotal),
+      };
+    });
+  }
+
+  async function loadOrder(id: string, opts: OrderLoadOptions = {}): Promise<DbRow | null> {
     const [order] = (await sql`select * from orders where id = ${id}`) as unknown as DbRow[];
     if (!order) return null;
-    const subs = (await sql`
-      select so.*, s.shop_name as seller_shop_name
-      from sub_orders so left join sellers s on s.id = so.seller_id
-      where so.order_id = ${id} order by so.created_at asc`) as unknown as DbRow[];
-    for (const sub of subs) {
-      sub.items = await sql`
-        select * from order_items where sub_order_id = ${sub.id} order by created_at asc`;
-    }
-    return { ...order, sub_orders: subs };
+    const [decorated] = await decorateOrders([order], { events: opts.events ?? true, includeInternal: opts.includeInternal ?? false });
+    return decorated ?? null;
   }
 
   // ------------------------------------------------------------ auth
@@ -1069,8 +1167,43 @@ export function registerRoutes(app: Express): void {
       saveAddress: z.boolean().optional(),
       paymentMethod: z.enum(["online", "cod"]).optional(),
       deliveryZone: z.enum(["inside_dhaka", "outside_dhaka"]).optional(),
+      /** Optional double-submit guard; prefer the `Idempotency-Key` header. */
+      idempotencyKey: z.string().trim().min(8).max(120).optional(),
     })
     .refine((v) => v.addressId || v.shippingAddress, { message: "addressId or shippingAddress is required" });
+
+  const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{8,120}$/;
+
+  /** Replay a checkout for an idempotency key: same order, payment resumed while still payable. */
+  async function respondExistingOrder(res: Response, prior: DbRow) {
+    const isCodOrder = prior.payment_method === "cod" || prior.payment_provider === "cod";
+    if (isCodOrder || prior.payment_status === "paid" || prior.payment_status === "refunded") {
+      return ok(res, { order: await loadOrder(String(prior.id)), payment: null, replayed: true });
+    }
+    try {
+      const result = await resumeOrCreatePaymentIntent({
+        id: String(prior.id),
+        orderNumber: String(prior.order_number),
+        total: Number(prior.total),
+        payment_ref: (prior.payment_ref as string | null) ?? null,
+      });
+      return ok(res, {
+        order: await loadOrder(String(prior.id)),
+        payment: result.alreadyPaid
+          ? null
+          : {
+              provider: result.provider,
+              paymentIntentId: result.paymentIntentId,
+              clientSecret: result.clientSecret,
+              publishableKey: result.publishableKey,
+            },
+        replayed: true,
+      });
+    } catch (err) {
+      console.error(`[${requestIdOf(res)}] payment resume on idempotent replay failed for order ${prior.id}:`, (err as Error).message);
+      return fail(res, 502, "PAYMENT_FAILED", "This order already exists, but payment could not be resumed. Open the order page to try again.");
+    }
+  }
 
   const DELIVERY_FEE = { inside_dhaka: 80, outside_dhaka: 130 } as const;
 
@@ -1082,6 +1215,16 @@ export function registerRoutes(app: Express): void {
 
   app.post("/api/v1/checkout", requireAuth, wrap(async (req, res) => {
     const input = parse(checkoutSchema, req.body);
+    const headerKey = req.header("idempotency-key")?.trim();
+    const idempotencyKey = headerKey || input.idempotencyKey || null;
+    if (idempotencyKey && !IDEMPOTENCY_KEY_RE.test(idempotencyKey)) {
+      return fail(res, 400, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key must be 8-120 letters, digits, '-' or '_'.");
+    }
+    if (idempotencyKey) {
+      const [prior] = (await sql`
+        select * from orders where user_id = ${req.user!.id} and idempotency_key = ${idempotencyKey}`) as unknown as DbRow[];
+      if (prior) return respondExistingOrder(res, prior);
+    }
     let shipping: Record<string, unknown>;
     if (input.addressId) {
       const [addr] = await sql`select * from addresses where id = ${input.addressId} and user_id = ${req.user!.id}`;
@@ -1114,51 +1257,70 @@ export function registerRoutes(app: Express): void {
       const [exists] = await sql`select id from orders where order_number = ${orderNumber}`;
       if (!exists) break;
     }
-    const order = await sql.begin(async (tx) => {
-      for (const item of cart.items as Array<{ product_id: string; quantity: number; name: string }>) {
-        const [upd] = await tx`
-          update products set stock = stock - ${item.quantity}
-          where id = ${item.product_id} and stock >= ${item.quantity} returning id`;
-        if (!upd) throw httpError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${item.name}`);
-      }
-      const [created] = await tx`
-        insert into orders (order_number, user_id, shipping_address, subtotal, delivery_fee, total, payment_status,
-                            delivery_zone, payment_method, payment_provider)
-        values (${orderNumber}, ${req.user!.id}, ${tx.json(shipping as never)}, ${subtotal}, ${deliveryFee}, ${total}, 'unpaid',
-                ${deliveryZone}, ${paymentMethod}, ${paymentMethod === "cod" ? "cod" : null})
-        returning *`;
-      for (const [sellerId, gItems] of groups) {
-        const [sub] = await tx`
-          insert into sub_orders (order_id, seller_id, status) values (${created.id}, ${sellerId}, 'placed') returning id`;
-        for (const item of gItems as DbRow[]) {
-          await tx`
-            insert into order_items (order_id, sub_order_id, product_id, seller_id, name_snapshot, image_snapshot, price_snapshot, specs_snapshot, quantity)
-            values (${created.id}, ${sub.id}, ${item.product_id}, ${sellerId}, ${item.name},
-                    ${(item.image_urls as string[] | undefined)?.[0] ?? null}, ${item.price},
-                    ${tx.json((item.specs ?? {}) as never)}, ${item.quantity})`;
+    let order: DbRow;
+    try {
+      order = (await sql.begin(async (tx) => {
+        for (const item of cart.items as Array<{ product_id: string; quantity: number; name: string }>) {
+          const [upd] = await tx`
+            update products set stock = stock - ${item.quantity}
+            where id = ${item.product_id} and stock >= ${item.quantity} returning id`;
+          if (!upd) throw httpError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${item.name}`);
         }
+        const [created] = await tx`
+          insert into orders (order_number, user_id, shipping_address, subtotal, delivery_fee, total, payment_status,
+                              delivery_zone, payment_method, payment_provider, idempotency_key)
+          values (${orderNumber}, ${req.user!.id}, ${tx.json(shipping as never)}, ${subtotal}, ${deliveryFee}, ${total}, 'unpaid',
+                  ${deliveryZone}, ${paymentMethod}, ${paymentMethod === "cod" ? "cod" : null}, ${idempotencyKey})
+          returning *`;
+        for (const [sellerId, gItems] of groups) {
+          const [sub] = await tx`
+            insert into sub_orders (order_id, seller_id, status) values (${created.id}, ${sellerId}, 'placed') returning id`;
+          for (const item of gItems as DbRow[]) {
+            await tx`
+              insert into order_items (order_id, sub_order_id, product_id, seller_id, name_snapshot, image_snapshot, price_snapshot, specs_snapshot, quantity)
+              values (${created.id}, ${sub.id}, ${item.product_id}, ${sellerId}, ${item.name},
+                      ${(item.image_urls as string[] | undefined)?.[0] ?? null}, ${item.price},
+                      ${tx.json((item.specs ?? {}) as never)}, ${item.quantity})`;
+          }
+        }
+        await tx`delete from cart_items where user_id = ${req.user!.id}`;
+        if (input.shippingAddress && input.saveAddress) {
+          const a = input.shippingAddress;
+          await tx`
+            insert into addresses (user_id, label, full_name, phone, street, city, district, postal_code, is_default)
+            values (${req.user!.id}, ${a.label ?? null}, ${a.fullName}, ${a.phone}, ${a.street}, ${a.city}, ${a.district ?? null}, ${a.postalCode ?? null}, false)`;
+        }
+        await recordOrderEvent(tx, {
+          orderId: String(created.id),
+          type: "placed",
+          message: paymentMethod === "cod" ? "Order placed — Cash on Delivery." : "Order placed — payment pending.",
+          actorId: req.user!.id,
+          actorRole: req.user!.role,
+          metadata: { payment_method: paymentMethod, delivery_zone: deliveryZone, total },
+        });
+        return created as DbRow;
+      })) as DbRow;
+    } catch (err) {
+      // A simultaneous duplicate submit hit the unique (user_id, idempotency_key) index: replay it.
+      if (idempotencyKey && (err as { code?: string }).code === "23505") {
+        const [prior] = (await sql`
+          select * from orders where user_id = ${req.user!.id} and idempotency_key = ${idempotencyKey}`) as unknown as DbRow[];
+        if (prior) return respondExistingOrder(res, prior);
       }
-      await tx`delete from cart_items where user_id = ${req.user!.id}`;
-      if (input.shippingAddress && input.saveAddress) {
-        const a = input.shippingAddress;
-        await tx`
-          insert into addresses (user_id, label, full_name, phone, street, city, district, postal_code, is_default)
-          values (${req.user!.id}, ${a.label ?? null}, ${a.fullName}, ${a.phone}, ${a.street}, ${a.city}, ${a.district ?? null}, ${a.postalCode ?? null}, false)`;
-      }
-      return created;
-    });
+      throw err;
+    }
     // Cash on Delivery: no payment gateway step; the order is paid when delivered.
     if (paymentMethod === "cod") {
-      return ok(res, { order: await loadOrder(order.id), payment: null }, 201);
+      return ok(res, { order: await loadOrder(String(order.id)), payment: null }, 201);
     }
     let payment;
     try {
-      payment = await createPaymentIntent({ id: order.id, orderNumber, total });
+      payment = await createPaymentIntent({ id: String(order.id), orderNumber, total });
     } catch (err) {
       console.error(`[${requestIdOf(res)}] payment intent creation failed for order ${order.id}:`, (err as Error).message);
       return fail(res, 502, "PAYMENT_FAILED", `Order ${orderNumber} was created but payment could not be started. Please try again from the order page.`);
     }
-    ok(res, { order: await loadOrder(order.id), payment }, 201);
+    ok(res, { order: await loadOrder(String(order.id)), payment }, 201);
   }));
 
   app.post("/api/v1/payments/mock/confirm", requireAuth, wrap(async (req, res) => {
@@ -1177,15 +1339,15 @@ export function registerRoutes(app: Express): void {
   }));
 
   app.get("/api/v1/orders", requireAuth, wrap(async (req, res) => {
-    const rows = await sql`select id from orders where user_id = ${req.user!.id} order by created_at desc limit 50`;
-    const orders = [];
-    for (const r of rows) orders.push(await loadOrder(r.id));
-    ok(res, { orders });
+    const rows = (await sql`
+      select * from orders where user_id = ${req.user!.id} order by created_at desc limit 50`) as unknown as DbRow[];
+    ok(res, { orders: await decorateOrders(rows, { events: false }) });
   }));
 
   app.get("/api/v1/orders/:id", requireAuth, wrap(async (req, res) => {
-    const order = await loadOrder(req.params.id);
-    if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
+    const team = isTeamMember(req.user!.role);
+    const order = await loadOrder(req.params.id, { events: true, includeInternal: team });
+    if (!order || (order.user_id !== req.user!.id && !team)) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
     ok(res, { order });
@@ -1198,7 +1360,7 @@ export function registerRoutes(app: Express): void {
     if (!order || (order.user_id !== req.user!.id && !isTeamMember(req.user!.role))) {
       return fail(res, 404, "NOT_FOUND", "Order not found");
     }
-    if (order.payment_status === "unpaid" && order.payment_provider === "stripe") {
+    if ((order.payment_status === "unpaid" || order.payment_status === "failed") && order.payment_provider === "stripe") {
       const [active] = (await sql`
         select 1 as ok from sub_orders where order_id = ${order.id} and status <> 'cancelled' limit 1`) as unknown as DbRow[];
       if (active) {
@@ -1227,7 +1389,7 @@ export function registerRoutes(app: Express): void {
     if (order.payment_method === "cod" || order.payment_provider === "cod") {
       return fail(res, 409, "COD_ORDER", "Cash on Delivery orders are paid when your order arrives.");
     }
-    if (order.payment_status !== "unpaid") {
+    if (order.payment_status !== "unpaid" && order.payment_status !== "failed") {
       return fail(res, 409, "NOT_PAYABLE", "This order can no longer be paid online.");
     }
     const [active] = (await sql`
@@ -1284,6 +1446,7 @@ export function registerRoutes(app: Express): void {
         return fail(res, 502, "REFUND_FAILED", "Could not refund the payment, so the order was not cancelled. Please try again.");
       }
     }
+    const wasPaid = existing.payment_status === "paid";
     await sql.begin(async (tx) => {
       for (const sub of subs) {
         for (const item of sub.items as DbRow[]) {
@@ -1296,6 +1459,23 @@ export function registerRoutes(app: Express): void {
       await tx`
         update orders set payment_status = case when payment_status = 'paid' then 'refunded' else payment_status end
         where id = ${existing.id}`;
+      if (wasPaid) {
+        // Keep the refund ledger consistent with the full Stripe/COD refund above.
+        const provider = existing.payment_provider === "stripe" ? "stripe" : existing.payment_provider === "mock" ? "mock" : "cod_manual";
+        await tx`
+          insert into refunds (order_id, amount, reason, provider, created_by)
+          values (${existing.id}, ${roundBdt(Number(existing.total))}, 'Order cancelled before fulfilment', ${provider}, ${req.user!.id})`;
+      }
+      await recordOrderEvent(tx, {
+        orderId: String(existing.id),
+        type: "cancelled",
+        message: wasPaid
+          ? "Order cancelled; payment refunded in full."
+          : "Order cancelled before payment; items returned to stock.",
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        metadata: { refunded: wasPaid },
+      });
     });
     // Make sure an unpaid online order cannot be charged after cancellation.
     if (existing.payment_status === "unpaid" && existing.payment_provider === "stripe") {
@@ -1326,9 +1506,17 @@ export function registerRoutes(app: Express): void {
       join orders o on o.id = so.order_id
       join users u on u.id = o.user_id
       order by so.created_at desc limit 100`) as unknown as DbRow[];
-    for (const sub of subs) {
-      sub.items = await sql`
-        select * from order_items where sub_order_id = ${sub.id} order by created_at asc`;
+    if (subs.length) {
+      const items = (await sql`
+        select * from order_items where sub_order_id in ${sql(subs.map((s) => String(s.id)))} order by created_at asc`) as unknown as DbRow[];
+      const bySub = new Map<string, DbRow[]>();
+      for (const item of items) {
+        const key = String(item.sub_order_id);
+        const list = bySub.get(key);
+        if (list) list.push(item);
+        else bySub.set(key, [item]);
+      }
+      for (const sub of subs) sub.items = bySub.get(String(sub.id)) ?? [];
     }
     ok(res, { items: subs });
   }));
@@ -1381,6 +1569,29 @@ export function registerRoutes(app: Express): void {
           }
         }
       }
+      if (input.status !== cur.status) {
+        const labels: Record<string, string> = {
+          placed: "Order placed",
+          confirmed: "Order confirmed",
+          packed: "Order packed",
+          shipped: "Order shipped",
+          out_for_delivery: "Out for delivery",
+          delivered: "Order delivered",
+          cancelled: "Shipment cancelled — items returned to stock",
+        };
+        const trackingNote =
+          input.status === "shipped" && String(nextTracking ?? "").trim()
+            ? ` · ${input.courier ?? cur.courier ?? "Courier"} ${String(nextTracking).trim()}`
+            : "";
+        await recordOrderEvent(tx, {
+          orderId: String(cur.order_id),
+          type: "fulfilment",
+          message: `${labels[input.status] ?? input.status}${trackingNote}`,
+          actorId: req.user!.id,
+          actorRole: req.user!.role,
+          metadata: { sub_order_id: cur.id, from: cur.status, to: input.status, tracking_code: nextTracking ?? null },
+        });
+      }
       return updated;
     });
     // If every shipment is now cancelled, close the open Stripe intent so an
@@ -1404,9 +1615,12 @@ export function registerRoutes(app: Express): void {
         select count(*)::int as total from sub_orders
         where order_id = ${cur.order_id} and status not in ('delivered', 'cancelled')`) as unknown as Array<{ total: number }>;
       if (Number(remaining?.total ?? 0) === 0) {
-        await sql`
+        const paid = await sql`
           update orders set payment_status = 'paid', paid_at = now()
-          where id = ${cur.order_id} and payment_status = 'unpaid'`;
+          where id = ${cur.order_id} and payment_status = 'unpaid' returning id`;
+        if (paid.length) {
+          await recordOrderEvent(sql, { orderId: String(cur.order_id), type: "payment_paid", message: "Cash collected on delivery." });
+        }
       }
     }
     ok(res, { sub_order: sub });
@@ -1418,6 +1632,338 @@ export function registerRoutes(app: Express): void {
       from orders o join users u on u.id = o.user_id
       order by o.created_at desc limit 100`;
     ok(res, { items: rows });
+  }));
+
+  // ------------------------------------------------------------ Wave 2A: returns, refunds & order history
+  function formatTaka(amount: number): string {
+    return amount.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  }
+
+  type RefundOutcome =
+    | { ok: true; refund: DbRow; fullyRefunded: boolean }
+    | { ok: false; status: number; code: string; message: string };
+
+  /**
+   * Issue a full/partial refund against a paid order and record it in the
+   * refunds ledger. Stripe orders call Stripe first (stable idempotency key
+   * when supplied) so a provider rejection leaves the DB untouched; COD/mock
+   * orders record a manual refund. Marks the order refunded only when the
+   * ledger total reaches the order total.
+   */
+  async function performRefund(args: {
+    order: DbRow;
+    amount: number;
+    reason: string;
+    orderItemId?: string | null;
+    returnRequestId?: string | null;
+    actorId: string;
+    actorRole: string;
+    idempotencyKey?: string;
+    requestId: string;
+  }): Promise<RefundOutcome> {
+    const orderId = String(args.order.id);
+    const [{ refunded }] = (await sql`
+      select coalesce(sum(amount), 0)::float as refunded from refunds where order_id = ${orderId}`) as unknown as Array<{ refunded: number }>;
+    const total = Number(args.order.total);
+    const remaining = refundableRemaining(total, Number(refunded));
+    const amount = roundBdt(args.amount);
+    if (!(amount > 0)) {
+      return { ok: false, status: 400, code: "INVALID_AMOUNT", message: "Refund amount must be greater than zero." };
+    }
+    if (remaining <= 0) {
+      return { ok: false, status: 409, code: "ALREADY_REFUNDED", message: "This order has already been fully refunded." };
+    }
+    if (refundExceeds(amount, total, Number(refunded))) {
+      return {
+        ok: false,
+        status: 409,
+        code: "REFUND_EXCEEDS_TOTAL",
+        message: `Refund exceeds the remaining refundable amount (৳${formatTaka(remaining)}).`,
+      };
+    }
+    if (args.order.payment_status !== "paid") {
+      return { ok: false, status: 409, code: "NOT_PAID", message: "Only paid orders can be refunded." };
+    }
+    const isStripe = args.order.payment_provider === "stripe";
+    const provider = isStripe ? "stripe" : args.order.payment_provider === "mock" ? "mock" : "cod_manual";
+    let providerRefundId: string | null = null;
+    if (isStripe) {
+      try {
+        providerRefundId = await refundStripeAmount((args.order.payment_ref as string | null) ?? null, amount, args.idempotencyKey);
+      } catch (err) {
+        console.error(`[${args.requestId}] Stripe refund failed for order ${orderId}:`, (err as Error).message);
+        return { ok: false, status: 502, code: "REFUND_FAILED", message: "The payment provider rejected the refund. No changes were made." };
+      }
+    }
+    const fullyRefunded = isFullyRefunded(total, roundBdt(Number(refunded) + amount));
+    try {
+      const refund = await sql.begin(async (tx) => {
+        const [row] = await tx`
+          insert into refunds (order_id, order_item_id, return_request_id, amount, reason, provider, provider_refund_id, created_by)
+          values (${orderId}, ${args.orderItemId ?? null}, ${args.returnRequestId ?? null}, ${amount}, ${args.reason}, ${provider}, ${providerRefundId}, ${args.actorId})
+          returning *`;
+        if (fullyRefunded) {
+          await tx`update orders set payment_status = 'refunded' where id = ${orderId} and payment_status = 'paid'`;
+        }
+        await recordOrderEvent(tx, {
+          orderId,
+          type: "refund",
+          message: fullyRefunded
+            ? `Refund of ৳${formatTaka(amount)} issued — this order is now fully refunded.`
+            : `Partial refund of ৳${formatTaka(amount)} issued.`,
+          actorId: args.actorId,
+          actorRole: args.actorRole,
+          metadata: { amount, refund_id: String(row.id), provider, fully_refunded: fullyRefunded, reason: args.reason },
+        });
+        return row as DbRow;
+      });
+      return { ok: true, refund, fullyRefunded };
+    } catch (err) {
+      // The provider refund went through but the ledger write failed: tell the
+      // operator explicitly instead of inviting a double refund on retry.
+      console.error(`[${args.requestId}] refund ledger write failed for order ${orderId}:`, (err as Error).message);
+      return {
+        ok: false,
+        status: 500,
+        code: "REFUND_LEDGER_FAILED",
+        message: "The refund was sent to the provider but could not be recorded. Check the payment provider dashboard before retrying.",
+      };
+    }
+  }
+
+  // Customer requests a return for a delivered item.
+  app.post("/api/v1/orders/:id/returns", returnRequestLimiter, requireAuth, wrap(async (req, res) => {
+    const input = parse(
+      z.object({
+        orderItemId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(50),
+        reason: z.string().trim().min(5).max(500),
+      }),
+      req.body,
+    );
+    const [order] = (await sql`select * from orders where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!order || order.user_id !== req.user!.id) return fail(res, 404, "NOT_FOUND", "Order not found");
+    const [item] = (await sql`
+      select oi.*, so.status as sub_status
+      from order_items oi join sub_orders so on so.id = oi.sub_order_id
+      where oi.id = ${input.orderItemId} and oi.order_id = ${order.id}`) as unknown as DbRow[];
+    if (!item) return fail(res, 404, "NOT_FOUND", "Order item not found");
+    if (String(item.sub_status) !== "delivered") {
+      return fail(res, 409, "NOT_DELIVERED", "Returns can be requested once this item has been delivered.");
+    }
+    const [openRequest] = (await sql`
+      select id from return_requests
+      where order_item_id = ${input.orderItemId} and status in ('requested', 'approved', 'received') limit 1`) as unknown as DbRow[];
+    if (openRequest) {
+      return fail(res, 409, "RETURN_EXISTS", "A return request for this item is already in progress.");
+    }
+    const [{ already }] = (await sql`
+      select coalesce(sum(quantity), 0)::int as already from return_requests
+      where order_item_id = ${input.orderItemId} and status in ('requested', 'approved', 'received', 'refunded')`) as unknown as Array<{ already: number }>;
+    const remainingQty = Number(item.quantity) - Number(already);
+    if (remainingQty <= 0) {
+      return fail(res, 409, "RETURN_LIMIT", "Every unit of this item has already been returned or is in progress.");
+    }
+    if (input.quantity > remainingQty) {
+      return fail(res, 409, "RETURN_LIMIT", `You can return at most ${remainingQty} of this item.`);
+    }
+    try {
+      const request = await sql.begin(async (tx) => {
+        const [created] = await tx`
+          insert into return_requests (order_id, order_item_id, user_id, quantity, reason, status)
+          values (${order.id}, ${input.orderItemId}, ${req.user!.id}, ${input.quantity}, ${input.reason}, 'requested')
+          returning *`;
+        await recordOrderEvent(tx, {
+          orderId: String(order.id),
+          type: "return_requested",
+          message: `Return requested for ${String(item.name_snapshot)} (qty ${input.quantity}).`,
+          actorId: req.user!.id,
+          actorRole: req.user!.role,
+          metadata: { return_id: String(created.id), order_item_id: input.orderItemId, quantity: input.quantity },
+        });
+        return created as DbRow;
+      });
+      ok(res, { return_request: request }, 201);
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") {
+        return fail(res, 409, "RETURN_EXISTS", "A return request for this item is already in progress.");
+      }
+      throw err;
+    }
+  }));
+
+  // Staff queue of return requests.
+  app.get("/api/v1/admin/returns", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+    const allowed = ["requested", "approved", "rejected", "received", "refunded", "cancelled"];
+    const status = typeof req.query.status === "string" && allowed.includes(req.query.status) ? req.query.status : null;
+    const base = sql`
+      select rr.*, o.order_number, o.user_id as buyer_id, o.payment_status as order_payment_status,
+             o.payment_provider as order_payment_provider, o.total as order_total,
+             u.name as buyer_name, u.email as buyer_email,
+             oi.name_snapshot as item_name, oi.price_snapshot as item_price, oi.quantity as item_quantity
+      from return_requests rr
+      join orders o on o.id = rr.order_id
+      join users u on u.id = rr.user_id
+      join order_items oi on oi.id = rr.order_item_id`;
+    const rows = status
+      ? ((await sql`${base} where rr.status = ${status} order by rr.created_at desc limit 100`) as unknown as DbRow[])
+      : ((await sql`${base} order by rr.created_at desc limit 100`) as unknown as DbRow[]);
+    ok(res, { items: rows });
+  }));
+
+  // Staff processes a return: approve / reject / receive / refund / cancel.
+  app.patch("/api/v1/admin/returns/:id", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+    const input = parse(
+      z.object({
+        action: z.enum(["approve", "reject", "receive", "refund", "cancel"]),
+        note: z.string().trim().max(500).optional(),
+        amount: z.number().positive().max(10_000_000).optional(),
+      }),
+      req.body,
+    );
+    const [rr] = (await sql`
+      select rr.*, oi.name_snapshot as item_name, oi.price_snapshot as item_price, oi.quantity as item_quantity,
+             o.order_number, o.total, o.payment_status, o.payment_provider, o.payment_ref, o.payment_method
+      from return_requests rr
+      join order_items oi on oi.id = rr.order_item_id
+      join orders o on o.id = rr.order_id
+      where rr.id = ${req.params.id}`) as unknown as DbRow[];
+    if (!rr) return fail(res, 404, "NOT_FOUND", "Return request not found");
+    if (!canReturnAction(String(rr.status), input.action)) {
+      return fail(res, 409, "INVALID_TRANSITION", `Cannot ${input.action} a return request that is ${rr.status}.`);
+    }
+    const note = input.note?.trim() || null;
+    const actorId = req.user!.id;
+    const actorRole = req.user!.role;
+    if (input.action === "refund") {
+      const [{ refunded }] = (await sql`
+        select coalesce(sum(amount), 0)::float as refunded from refunds where order_id = ${rr.order_id}`) as unknown as Array<{ refunded: number }>;
+      const suggested = defaultReturnRefund(Number(rr.item_price), Number(rr.quantity), Number(rr.total), Number(refunded));
+      const amount = input.amount !== undefined ? roundBdt(input.amount) : suggested;
+      if (amount > suggested + 0.001) {
+        return fail(res, 409, "REFUND_EXCEEDS_ITEM", `At most ৳${formatTaka(suggested)} can be refunded for this return (item value or remaining order balance).`);
+      }
+      if (!(amount > 0)) return fail(res, 409, "ALREADY_REFUNDED", "There is no remaining refundable balance on this order.");
+      const outcome = await performRefund({
+        order: {
+          id: rr.order_id,
+          total: rr.total,
+          payment_status: rr.payment_status,
+          payment_provider: rr.payment_provider,
+          payment_ref: rr.payment_ref,
+        },
+        amount,
+        reason: `Return refund: ${String(rr.reason)}${note ? ` (${note})` : ""}`.slice(0, 300),
+        orderItemId: String(rr.order_item_id),
+        returnRequestId: String(rr.id),
+        actorId,
+        actorRole,
+        idempotencyKey: `return-${String(rr.id)}-${amount}`,
+        requestId: requestIdOf(res),
+      });
+      if (!outcome.ok) return fail(res, outcome.status, outcome.code, outcome.message);
+      const [updated] = await sql`
+        update return_requests set
+          status = 'refunded', refund_amount = ${Number(outcome.refund.amount)}, staff_note = coalesce(${note}, staff_note),
+          resolved_by = ${actorId}, resolved_at = now(), updated_at = now()
+        where id = ${rr.id} returning *`;
+      await recordOrderEvent(sql, {
+        orderId: String(rr.order_id),
+        type: "return_refunded",
+        message: `Return refunded: ৳${formatTaka(Number(outcome.refund.amount))} for ${String(rr.item_name)}.`,
+        actorId,
+        actorRole,
+        metadata: { return_id: String(rr.id), refund_id: String(outcome.refund.id), amount: Number(outcome.refund.amount) },
+      });
+      return ok(res, { return_request: updated, refund: outcome.refund, fully_refunded: outcome.fullyRefunded });
+    }
+    const to = RETURN_TRANSITIONS[input.action].to;
+    const resolved = to === "rejected" || to === "cancelled";
+    const [updated] = await sql`
+      update return_requests set
+        status = ${to}, staff_note = coalesce(${note}, staff_note),
+        resolved_by = case when ${resolved} then ${actorId}::uuid else resolved_by end,
+        resolved_at = case when ${resolved} then now() else resolved_at end,
+        updated_at = now()
+      where id = ${rr.id} returning *`;
+    const labels: Record<string, string> = {
+      approve: "Return approved.",
+      reject: "Return rejected.",
+      receive: "Returned item received.",
+      cancel: "Return request cancelled.",
+    };
+    await recordOrderEvent(sql, {
+      orderId: String(rr.order_id),
+      type: `return_${to}`,
+      message: `${labels[input.action] ?? "Return updated."}${note ? ` Note: ${note}` : ""}`,
+      actorId,
+      actorRole,
+      metadata: { return_id: String(rr.id), from: rr.status, to },
+    });
+    ok(res, { return_request: updated });
+  }));
+
+  // Staff view of one order (buyer, internal events, returns, refunds).
+  app.get("/api/v1/admin/orders/:id", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+    const order = await loadOrder(req.params.id, { events: true, includeInternal: true });
+    if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");
+    const [buyer] = (await sql`select id, name, email, phone from users where id = ${order.user_id}`) as unknown as DbRow[];
+    ok(res, { order: { ...order, buyer: buyer ?? null } });
+  }));
+
+  // Staff partial (or full) refund without a return request; item-based amounts default to price × quantity.
+  app.post("/api/v1/admin/orders/:id/refunds", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+    const input = parse(
+      z.object({
+        orderItemId: z.string().uuid().optional(),
+        quantity: z.number().int().min(1).max(99).optional(),
+        amount: z.number().positive().max(10_000_000).optional(),
+        reason: z.string().trim().min(3).max(300),
+      }),
+      req.body,
+    );
+    const [order] = (await sql`select * from orders where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");
+    let orderItemId: string | null = null;
+    let amount = input.amount;
+    if (input.orderItemId) {
+      const [item] = (await sql`
+        select * from order_items where id = ${input.orderItemId} and order_id = ${order.id}`) as unknown as DbRow[];
+      if (!item) return fail(res, 404, "NOT_FOUND", "Order item not found");
+      orderItemId = String(item.id);
+      const qty = input.quantity ?? 1;
+      if (qty > Number(item.quantity)) return fail(res, 400, "INVALID_QUANTITY", `This order has only ${item.quantity} of that item.`);
+      if (amount === undefined) amount = roundBdt(Number(item.price_snapshot) * qty);
+    }
+    if (amount === undefined) return fail(res, 400, "AMOUNT_REQUIRED", "Provide an amount or an orderItemId.");
+    const outcome = await performRefund({
+      order,
+      amount,
+      reason: input.reason,
+      orderItemId,
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      idempotencyKey: `refund-${randomUUID()}`,
+      requestId: requestIdOf(res),
+    });
+    if (!outcome.ok) return fail(res, outcome.status, outcome.code, outcome.message);
+    ok(
+      res,
+      { refund: outcome.refund, fully_refunded: outcome.fullyRefunded, order: await loadOrder(String(order.id), { events: true, includeInternal: true }) },
+      201,
+    );
+  }));
+
+  // Internal staff note on an order (visible to the team only).
+  app.post("/api/v1/admin/orders/:id/notes", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
+    const input = parse(z.object({ note: z.string().trim().min(1).max(1000) }), req.body);
+    const [order] = (await sql`select id from orders where id = ${req.params.id}`) as unknown as DbRow[];
+    if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");
+    const [event] = (await sql`
+      insert into order_events (order_id, type, message, visibility, actor_id, actor_role, metadata)
+      values (${order.id}, 'note', ${input.note}, 'internal', ${req.user!.id}, ${req.user!.role}, '{}'::jsonb)
+      returning *`) as unknown as DbRow[];
+    ok(res, { note: event }, 201);
   }));
 
   // ------------------------------------------------------------ Build Advisor + Manual PC Builder

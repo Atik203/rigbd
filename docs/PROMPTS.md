@@ -65,6 +65,7 @@ relevant local/production checks; report exact numbers and any failures.
 | 2026-12-30 | Execute Wave 1 security hardening from the senior audit: nonce CSP + security headers for Next.js without breaking Data Cache/ISR, restrict `next/image` hosts, API request ids + sanitized 5xx errors, verified-purchase review guard + unique index, `ALLOW_DEMO_SEED` guard, CodeQL workflow, production branch protection. Mid-task, `origin/production` was found rewritten (26–28 Dec) with obfuscated build-time code; restore clean `e7a44b2`, purge the 14 compromised Vercel deployments, close PR #15, delete its branch, then verify in a real browser (including Stripe Payment Element), ship through a PR to `production` (required `typecheck-build` check), merge, fast-forward `main`, and smoke-check production. | `apps/web/proxy.ts` + headers in `next.config.ts`; inline theme/JSON-LD nonces via `getNonce()`; `images.remotePatterns` narrowed to 7 retailer hosts + `*.supabase.co`; `apps/api/src/http.ts` + `errorHandler` request ids; `20261230120000_review_integrity.sql` applied (403 `PURCHASE_REQUIRED`, 409 `REVIEW_EXISTS`); `seed`/`seed:team` refuse without `ALLOW_DEMO_SEED=true`; `.github/workflows/codeql.yml`; `production` protected (no force-push/deletion, enforce admins); incident: 14 Vercel deployments deleted, PR #15 closed/branch deleted, clean `e7a44b2` redeployed live, 0 CSP violations across 8 pages × 2 viewports, Stripe Payment Element renders, 50/50 tests, lint/typecheck/build green, sitemap still `○ /sitemap.xml 1h`. |
 | 2026-12-30 | Rotate only the JWT secrets (`JWT_SECRET`, `JWT_REFRESH_SECRET`) after the incident review: update `.env.local` and Vercel `rigbd-api` production env, redeploy the API, and verify an old-secret token is rejected while fresh login works. | Secrets rotated (64-char base64url) in `.env.local` and Vercel (updatedAt 30 Dec); API redeployed at `42d6111`; old-secret token → `/auth/session` user null and `/cart` 401; fresh customer login → session email/role correct and `/cart` 200. |
 | 2026-12-30 | (PC Builder follow-up) Add support for additional RAM and storage entries in the Manual PC Builder UI, API and RigCheck: Memory and Storage slots accept up to 4 parts each with add/change/remove controls, slot-aware C2/C9 checks, persistence order (`build_items.position`), keyed share URLs, tests, browser verification and docs; ship via PR to protected `production` and sync `main`. | `20261230190000_build_item_positions.sql` applied; `BuildParts.extraRam`/`extraStorage` + `listCategory` helpers; `POST /builds/check\|parts\|manual` accept UUID or ordered UUID[] for ram/storage; `/builds/parts` `mode` + `slotIndex`; PC Builder extra cards + "Add another memory kit/storage drive" + per-slot chooser + keyed `?parts=`; 6 new tests (56/56); browser run 170,048 → 201,348 (+RAM) → 235,848 (+SATA HDD), 10 parts RigCheck passed, saved build positions ram@0/1 storage@0/1, public page lists 10 parts, 375 px overflow 0, 0 CSP violations; deployed via PR #17. |
+| 2026-12-30 | Execute Wave 2A commerce completion: `order_events` dated history + internal notes, `return_requests` RMA workflow with `/admin/returns` + customer return form, `refunds` ledger + staff partial refunds (Stripe idempotent partial refunds, COD manual), checkout `Idempotency-Key` replay, failed-payment retry states, single-query order hydration (N+1 removed), Stripe webhook `payment_failed` / `charge.refunded` + `webhook_events` dedupe + timeouts; migration, helpers + unit tests, API + browser verification, docs; ship via PR. | `20261230200000_order_events_refunds_returns.sql` applied; `apps/api/src/order-events.ts`, `orders-helpers.ts` (+7 tests, 63 total); `express-rate-limit` limiters on the new routes (before auth, per client IP: 20 return requests / 10 min, 120 team order actions / min) so CodeQL has no new alerts; `decorateOrders()` fixed-query hydration; checkout idempotency (COD + online replay with resumed PI); returns request → approve → receive → refund; partial → full refund ledger; internal notes hidden from customers; API flow 31/31; browser flow 1280 + 375 px passed with 0 console/CSP issues; production smoke 32/32 after deploy. |
 
 ## Product prompts (shipped in the app)
 
@@ -797,6 +798,85 @@ Scope:
 ```
 
 **Outcome:** migration `20261230190000_build_item_positions.sql` applied; API accepts UUID or ordered UUID[] (max 4) for `ram`/`storage`, `/builds/parts` supports `mode` + `slotIndex`, `buildParts` hydrates `extraRam`/`extraStorage`, save/duplicate/swap/add-to-cart carry positions; RigCheck C2/C9 updated with per-kit and M.2/SATA-count messages; PC Builder UI shows additional-kit/drive cards, add buttons, add-mode chooser and keyed share URLs. 6 new tests (56/56); browser run ৳1,70,048 → +DDR5 kit ৳2,01,348 → +4TB SATA HDD ৳2,35,848 with RigCheck passed, saved build positions `ram@0/1`, `storage@0/1`, public page shows 10 parts, 375 px overflow 0, 0 CSP violations; deployed via PR #17.
+
+### 18. Wave 2A - commerce completion (order history, returns/RMA, refunds, idempotency, webhooks)
+
+**Short ask (owner):** "start" (after "only do the jwt secrets other's will be same and start then wave 2")
+
+**Expert-refined prompt:**
+
+```text
+You are a senior full-stack engineer. Execute Wave 2A (commerce completion) on
+RigBd without breaking the existing storefront, caching, CSP or auth.
+
+1. Migration + DB (apply to hosted Supabase, RLS on, idempotent):
+   order_events (order_id, type, message, visibility customer|internal, actor,
+   metadata, created_at); orders.idempotency_key + unique (user_id,
+   idempotency_key) where not null; return_requests (order_id, order_item_id,
+   user_id, quantity, reason, status requested|approved|rejected|received|
+   refunded|cancelled, staff_note, refund_amount, resolved_by/at, timestamps,
+   one open request per item via partial unique index); refunds ledger
+   (order_id, order_item_id, return_request_id, amount > 0, reason, provider
+   stripe|cod_manual|mock, provider_refund_id, created_by); webhook_events
+   (event_id pk, provider, type, processed_at).
+2. API:
+   - recordOrderEvent(db, event) best-effort writer; wire events into checkout
+     (placed), confirmOrderPaid, fulfilment status changes (with tracking),
+     COD auto-paid, cancel, returns and refunds, plus internal staff notes.
+   - Rewrite order hydration: decorateOrders(orders, {events, includeInternal})
+     loads sub-orders, items, events, returns, refunds in a fixed number of
+     queries; GET /orders must not loop per order; /admin/fulfilment loads all
+     items in one query. GET /orders/:id exposes events (customer-only unless
+     team), returns, refunds, refund_total, refundable_remaining.
+   - Checkout: accept Idempotency-Key header (or body key), replay existing
+     order (replayed: true; resume PaymentIntent for unpaid/failed online),
+     handle 23505 from the unique index the same way; store the key in the
+     order-insert transaction with the placed event.
+   - Payments: Stripe client timeout 10s + maxNetworkRetries 1; confirmOrderPaid
+     accepts unpaid or failed and records payment_paid; add refundStripeAmount
+     (partial/full, optional Stripe idempotency key); webhook dedupes by
+     event.id (delete row on failure so Stripe retries), handles
+     payment_intent.succeeded, payment_intent.payment_failed (unpaid→failed +
+     event) and charge.refunded (internal event, mark refunded when fully).
+     Allow /orders/:id/pay and sync-payment for failed online orders.
+   - Returns/refunds: POST /orders/:id/returns (delivered item only; open
+     request check + unique index; remaining-quantity limit; 403/409 codes);
+     GET /admin/returns (optional status filter); PATCH /admin/returns/:id with
+     actions approve|reject|receive|refund|cancel following RETURN_TRANSITIONS;
+     refund default = item price × quantity capped at remaining balance, optional
+     amount; POST /admin/orders/:id/refunds (item×qty or explicit amount);
+     GET /admin/orders/:id (buyer + internal events); POST /admin/orders/:id/notes
+     (internal). performRefund validates the ledger balance, calls Stripe before
+     the DB write, records the refund row + event, flips payment_status only when
+     refunds cover the total, and returns explicit REFUND_FAILED /
+     REFUND_LEDGER_FAILED errors.
+   - Pure helpers in orders-helpers.ts (roundBdt, refundableRemaining,
+     refundExceeds, isFullyRefunded, defaultReturnRefund, canReturnAction,
+     RETURN_TRANSITIONS) with unit tests.
+3. Web:
+   - apiClient merges custom headers; OrderView types for events/returns/
+     refunds; checkout page sends one Idempotency-Key per attempt.
+   - Order page: treat failed payments as retryable (not polled), add
+     "Returns & refunds" (existing requests with status badges, notes, refund
+     amounts; per-delivered-item Request return form with qty + reason),
+     "Order history" timeline from customer events, and a Refunded (partial/
+     full) row in the summary.
+   - New /admin/returns page (Open / Refunded / Rejected-cancelled / All tabs,
+     cards with order/buyer/item/reason/total/payment, note + amount inputs,
+     Approve / Reject / Mark received / Refund actions using Sonner toasts);
+     add "Returns & refunds" to the admin nav for staff/manager/admin.
+4. Verify: typecheck, lint, unit tests, build; API flow covering idempotent COD
+   + online checkout replay, fulfilment events, COD paid, return request →
+   approve → receive → refund, partial → full refund, over-refund rejection,
+   internal note visibility, failed-payment retry, and cleanup restoring stock;
+   browser flow (customer request → staff queue refund → refunded order view at
+   375 px) with zero console/CSP issues. Update CHANGELOG, ROADMAP, README,
+   ARCHITECTURE, PROJECT_BLUEPRINT, AGENTS and this prompt log; ship through a
+   PR to protected production, fast-forward main, verify the Vercel deployment
+   and production smoke.
+```
+
+**Outcome:** migration `20261230200000_order_events_refunds_returns.sql` applied; `order_events`, `return_requests`, `refunds`, `webhook_events`, `orders.idempotency_key` live; checkout idempotency replay; failed→paid transitions and `/pay` retry; `decorateOrders()` fixed-query hydration; returns/RMA customer + `/admin/returns` staff UI; refund ledger + staff partial/full refunds + notes; webhook failed/refunded + dedupe + timeouts. 7 new unit tests (63 total); API flow 31/31; browser flow passed at 1280 + 375 px with 0 console/CSP issues; deployed via PR #19.
 
 ## Rules for this log
 

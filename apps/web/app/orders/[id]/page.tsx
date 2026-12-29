@@ -9,18 +9,20 @@ import {
   CircleAlert,
   CreditCard,
   Download,
+  History,
   MapPin,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
   Truck,
+  Undo2,
 } from "lucide-react";
 
 import { ProductImage } from "@/components/product-image";
 import { StripePaymentForm } from "@/components/stripe-payment-form";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { apiClient, type CartResult, type OrderView, type PaymentResult } from "@/lib/api";
+import { apiClient, type CartResult, type OrderView, type PaymentResult, type ReturnStatus } from "@/lib/api";
 import { emitCartChange } from "@/lib/cart-events";
 import { formatBDT } from "@/lib/format";
 import { formatDhakaDateTime } from "@/lib/offers";
@@ -78,6 +80,17 @@ function zoneLabel(zone: string | undefined): string {
   return zone === "outside_dhaka" ? "Outside Dhaka" : "Inside Dhaka";
 }
 
+const RETURN_STATUS_META: Record<ReturnStatus, { label: string; tone: NonNullable<BadgeProps["tone"]> }> = {
+  requested: { label: "Requested", tone: "warning" },
+  approved: { label: "Approved", tone: "info" },
+  received: { label: "Item received", tone: "copper" },
+  refunded: { label: "Refunded", tone: "success" },
+  rejected: { label: "Rejected", tone: "danger" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+const ACTIVE_RETURN_STATUSES: ReturnStatus[] = ["requested", "approved", "received"];
+
 export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -97,6 +110,11 @@ export default function OrderDetailPage() {
   const [payResult, setPayResult] = useState<PaymentResult | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [payingMock, setPayingMock] = useState(false);
+  const [returnItemId, setReturnItemId] = useState<string | null>(null);
+  const [returnQty, setReturnQty] = useState(1);
+  const [returnReason, setReturnReason] = useState("");
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [returnError, setReturnError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,19 +135,20 @@ export default function OrderDetailPage() {
         setError(null);
         const fullyCancelled =
           data.order.sub_orders.length > 0 && data.order.sub_orders.every((s) => s.status === "cancelled");
-        const awaitingOnline =
+        // Only an unpaid online order is "awaiting confirmation"; a failed attempt is not polled.
+        const unpaidOnline =
           data.order.payment_status === "unpaid" &&
           data.order.payment_provider !== "cod" &&
           data.order.payment_method !== "cod" &&
           !fullyCancelled;
-        if (awaitingOnline && attempts < 4) {
+        if (unpaidOnline && attempts < 4) {
           attempts += 1;
           setSyncing(true);
           setSyncTimedOut(false);
           timer = window.setTimeout(() => void load(attempts <= 2), attempts <= 2 ? 1500 : 3000);
         } else {
           setSyncing(false);
-          setSyncTimedOut(awaitingOnline);
+          setSyncTimedOut(unpaidOnline);
         }
       } catch (err) {
         if (!cancelled) {
@@ -199,8 +218,14 @@ export default function OrderDetailPage() {
       const data = await apiClient<{ order: OrderView }>(`/api/v1/orders/${id}/sync-payment`, { method: "POST" });
       setOrder(data.order);
       const pending = data.order.payment_status === "unpaid";
-      setSyncTimedOut(pending);
-      setActionNotice(pending ? "Payment is still pending. If you were charged, it may take a moment — check again shortly." : "Payment confirmed.");
+      setSyncTimedOut(pending || data.order.payment_status === "failed");
+      setActionNotice(
+        pending
+          ? "Payment is still pending. If you were charged, it may take a moment — check again shortly."
+          : data.order.payment_status === "failed"
+            ? "Your last payment attempt failed. You can try again below."
+            : "Payment confirmed.",
+      );
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : "Could not check payment");
       setSyncTimedOut(true);
@@ -223,6 +248,38 @@ export default function OrderDetailPage() {
       setCancelError(err instanceof Error ? err.message : "Could not cancel order");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function openReturn(itemId: string) {
+    setReturnItemId(itemId);
+    setReturnQty(1);
+    setReturnReason("");
+    setReturnError(null);
+    setActionNotice(null);
+  }
+
+  async function submitReturn() {
+    if (!order || !returnItemId || returnBusy) return;
+    if (returnReason.trim().length < 5) {
+      setReturnError("Please describe the issue in at least 5 characters.");
+      return;
+    }
+    setReturnBusy(true);
+    setReturnError(null);
+    try {
+      await apiClient(`/api/v1/orders/${order.id}/returns`, {
+        method: "POST",
+        body: JSON.stringify({ orderItemId: returnItemId, quantity: returnQty, reason: returnReason.trim() }),
+      });
+      const data = await apiClient<{ order: OrderView }>(`/api/v1/orders/${id}`);
+      setOrder(data.order);
+      setReturnItemId(null);
+      setActionNotice("Return request submitted. Our team will review it and update this page.");
+    } catch (err) {
+      setReturnError(err instanceof Error ? err.message : "Could not submit the return request");
+    } finally {
+      setReturnBusy(false);
     }
   }
 
@@ -311,7 +368,19 @@ export default function OrderDetailPage() {
   const city = String(address.city ?? "");
   const district = address.district ? String(address.district) : "";
   const postal = address.postal_code ?? address.postalCode;
-  const awaitingOnline = order.payment_status === "unpaid" && !cod && !cancelledOrder;
+  const awaitingOnline = (order.payment_status === "unpaid" || order.payment_status === "failed") && !cod && !cancelledOrder;
+  const orderReturns = order.returns ?? [];
+  const orderEvents = order.events ?? [];
+  const refundTotal = Number(order.refund_total ?? 0);
+  const deliveredItems = order.sub_orders.filter((s) => s.status === "delivered").flatMap((s) => s.items);
+  const returnedQtyByItem = new Map<string, number>();
+  const openReturnByItem = new Map<string, ReturnStatus>();
+  for (const r of orderReturns) {
+    if (r.status === "requested" || r.status === "approved" || r.status === "received" || r.status === "refunded") {
+      returnedQtyByItem.set(r.order_item_id, (returnedQtyByItem.get(r.order_item_id) ?? 0) + r.quantity);
+    }
+    if (ACTIVE_RETURN_STATUSES.includes(r.status)) openReturnByItem.set(r.order_item_id, r.status);
+  }
 
   return (
     <main className="container-page py-8 sm:py-10">
@@ -560,6 +629,154 @@ export default function OrderDetailPage() {
             );
           })}
 
+          {deliveredItems.length > 0 || orderReturns.length > 0 ? (
+            <section id="returns" className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
+              <h2 className="flex items-center gap-2 font-display text-2xl leading-none">
+                <Undo2 className="size-5 text-primary-ink" aria-hidden="true" />
+                Returns &amp; refunds
+              </h2>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Delivered items can be returned. We review each request and refund approved returns to the original payment method, or in cash for Cash on Delivery orders.
+              </p>
+
+              {orderReturns.length > 0 ? (
+                <ul className="mt-4 divide-y divide-border border-t border-border">
+                  {orderReturns.map((r) => {
+                    const meta = RETURN_STATUS_META[r.status];
+                    return (
+                      <li key={r.id} className="py-3 text-sm">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-medium leading-snug">
+                              {r.item_name ?? "Returned item"} × {r.quantity}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">Requested {formatDhakaDateTime(r.created_at)}</p>
+                          </div>
+                          <Badge tone={meta.tone} variant="soft">
+                            {meta.label}
+                          </Badge>
+                        </div>
+                        <p className="mt-1.5 text-xs text-muted-foreground">Reason: {r.reason}</p>
+                        {r.staff_note ? (
+                          <p className="mt-1.5 rounded-[var(--radius-control)] border border-border bg-surface-2/60 px-3 py-2 text-xs text-foreground">
+                            Team note: {r.staff_note}
+                          </p>
+                        ) : null}
+                        {r.refund_amount ? (
+                          <p className="mt-1.5 text-xs font-medium text-success">Refunded {formatBDT(Number(r.refund_amount))}</p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+
+              {deliveredItems.length > 0 ? (
+                <div className="mt-4 border-t border-border pt-4">
+                  <p className="text-sm font-semibold">Return an item</p>
+                  <ul className="mt-2 flex flex-col gap-2">
+                    {deliveredItems.map((item) => {
+                      const returned = returnedQtyByItem.get(item.id) ?? 0;
+                      const remaining = item.quantity - returned;
+                      const openStatus = openReturnByItem.get(item.id);
+                      const isOpen = returnItemId === item.id;
+                      return (
+                        <li key={item.id} className="rounded-[var(--radius-card)] border border-border bg-background/50 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium leading-snug">{item.name_snapshot}</p>
+                              <p className="mt-0.5 text-xs text-muted-foreground">
+                                Qty {item.quantity}
+                                {returned > 0 ? ` · ${returned} returned/in progress` : ""}
+                              </p>
+                            </div>
+                            {openStatus ? (
+                              <Badge tone={RETURN_STATUS_META[openStatus].tone} variant="soft">
+                                Return {RETURN_STATUS_META[openStatus].label.toLowerCase()}
+                              </Badge>
+                            ) : remaining <= 0 ? (
+                              <span className="text-xs text-muted-foreground">Return limit reached</span>
+                            ) : !isOpen ? (
+                              <Button type="button" variant="outline" size="sm" onClick={() => openReturn(item.id)}>
+                                Request return
+                              </Button>
+                            ) : null}
+                          </div>
+                          {isOpen ? (
+                            <div className="mt-3 flex flex-col gap-2">
+                              <div className="flex flex-wrap gap-2">
+                                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                                  Quantity
+                                  <select value={returnQty} onChange={(e) => setReturnQty(Number(e.target.value))} className="field h-9 w-24">
+                                    {Array.from({ length: remaining }, (_, i) => i + 1).map((n) => (
+                                      <option key={n} value={n}>
+                                        {n}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-xs font-medium text-muted-foreground">
+                                  What went wrong?
+                                  <textarea
+                                    value={returnReason}
+                                    onChange={(e) => setReturnReason(e.target.value.slice(0, 500))}
+                                    rows={2}
+                                    placeholder="e.g. Arrived damaged, wrong item, not as described…"
+                                    className="field min-h-[64px] resize-y"
+                                  />
+                                </label>
+                              </div>
+                              {returnError ? (
+                                <p role="alert" className="text-xs font-medium text-destructive">
+                                  {returnError}
+                                </p>
+                              ) : null}
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" onClick={() => void submitReturn()} disabled={returnBusy}>
+                                  {returnBusy ? "Submitting…" : "Submit return request"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setReturnItemId(null);
+                                    setReturnError(null);
+                                  }}
+                                  disabled={returnBusy}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {orderEvents.length > 0 ? (
+            <section className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
+              <h2 className="flex items-center gap-2 font-display text-2xl leading-none">
+                <History className="size-5 text-primary-ink" aria-hidden="true" />
+                Order history
+              </h2>
+              <ol className="mt-4 flex flex-col border-l-2 border-border pl-4">
+                {orderEvents.map((event) => (
+                  <li key={event.id} className="relative pb-3.5 text-sm last:pb-0">
+                    <span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full border-2 border-surface-1 bg-primary" aria-hidden="true" />
+                    <p className="leading-snug text-foreground">{event.message}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{formatDhakaDateTime(event.created_at)}</p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
           {canCancel ? (
             <section className="rounded-[var(--radius-panel)] border border-border bg-surface-1 p-5">
               {!cancelOpen ? (
@@ -620,6 +837,12 @@ export default function OrderDetailPage() {
                 <dt className="font-semibold">Total</dt>
                 <dd className="price text-2xl">{formatBDT(order.total)}</dd>
               </div>
+              {refundTotal > 0 ? (
+                <div className="flex justify-between gap-3 border-t border-border pt-2 text-sm">
+                  <dt className="text-muted-foreground">{order.payment_status === "refunded" ? "Refunded (full)" : "Refunded (partial)"}</dt>
+                  <dd className="font-semibold text-success">− {formatBDT(refundTotal)}</dd>
+                </div>
+              ) : null}
             </dl>
             <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface-2/50 p-3 text-xs leading-relaxed text-muted-foreground">
               <p className="flex items-center gap-2 text-sm font-semibold text-foreground">

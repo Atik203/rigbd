@@ -10,6 +10,9 @@ import { registerRoutes } from "./routes";
 
 export const app = express();
 
+// One reverse proxy in front (Vercel), so `req.ip` is the forwarded client IP
+// (used for per-IP rate-limit buckets on the returns/refunds endpoints).
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(requestContext);
 app.use(helmet());

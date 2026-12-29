@@ -120,16 +120,17 @@
 
 **Cart, checkout & payments**
 - Server-side cart with stock caps, Inside/Outside Dhaka zone toggle, single RigBd order with internal fulfilment records.
-- **Checkout v2**: accessible `<form>`, saved or new address with labelled fields and district select, delivery-area radios, **Cash on Delivery** or **Pay online**, sticky order summary.
-- Stripe PaymentIntent + signed webhook with immediate reconcile and short polling; open PaymentIntent cancelled on cancel; real Stripe refund when a paid order is cancelled; production payment mode fails closed.
+- **Checkout v2**: accessible `<form>`, saved or new address with labelled fields and district select, delivery-area radios, **Cash on Delivery** or **Pay online**, sticky order summary. Checkout sends an `Idempotency-Key`, so a double-click or network retry replays the same order instead of creating a duplicate.
+- Stripe PaymentIntent + signed webhook with immediate reconcile and short polling; failed payment attempts show a clear **Payment failed → Pay now** retry state; webhook also handles `payment_intent.payment_failed` and `charge.refunded` with event-id dedupe and explicit Stripe timeouts; open PaymentIntent cancelled on cancel; real full/partial Stripe refunds; production payment mode fails closed.
 
 **Orders & fulfilment**
 - **Orders v2** with filter tabs, thumbnails, COD/payment badges and invoice links.
-- **Order detail v2**: step timeline, courier/tracking card, COD collect-on-delivery details, cancel confirmation, Buy again, **Pay now** retry panel and **PDF invoice** download.
-- Staff queue at `/admin/orders`: valid transitions (`placed → confirmed → packed → shipped → out_for_delivery → delivered`), tracking required to ship, restock on cancel, COD auto-marked paid on delivery.
+- **Order detail v2**: step timeline, **dated order history** (placed, payment, fulfilment with tracking, returns and refunds, internal staff notes hidden from customers), courier/tracking card, COD collect-on-delivery details, cancel confirmation, Buy again, **Pay now** retry panel and **PDF invoice** download.
+- **Returns & refunds**: delivered items can be returned from the order page (quantity + reason). Staff process requests at `/admin/returns` — approve, reject, mark received, then refund with an editable amount; direct partial refunds and internal notes are available through the admin order APIs. Every refund is recorded in a refund ledger (`refunds`), Stripe refunds go back through Stripe, COD refunds are recorded as manual refunds, and the order is marked fully refunded only when the ledger reaches the order total.
+- Staff queue at `/admin/orders`: valid transitions (`placed → confirmed → packed → shipped → out_for_delivery → delivered`), tracking required to ship, restock on cancel, COD auto-marked paid on delivery; orders hydrate in a fixed number of queries (no per-order N+1).
 
 **Admin & team console**
-- Role-filtered console at `/admin`: dashboard stats, offers, banners, product moderation and orders.
+- Role-filtered console at `/admin`: dashboard stats, offers, banners, product moderation, orders and **returns & refunds** (`/admin/returns`).
 - **Team & roles** (`/admin/users`, admin only): create staff/manager/admin accounts, change roles, reset passwords, deactivate accounts, with guards against self-demotion and removing the last admin.
 - Accounts: register/login with bcrypt + httpOnly JWT cookie, **Continue with Google** (OAuth 2.0 Authorization Code flow on both login and register), profile and address management. Google-created accounts have no local password and are created as `customer`; existing accounts with the same verified Google email are linked automatically.
 
@@ -297,13 +298,13 @@ All endpoints are under `https://rigbd-api.vercel.app/api/v1` (or `/api/v1` thro
 | Addresses | `GET/POST /users/me/addresses`, `PATCH/DELETE /users/me/addresses/:id` | Signed-in |
 | Catalog | `GET /categories`, `GET /products` (search, category, comma-separated `brand`, `spec.<key>` facets, price/rating/stock/offer filters, sort, pagination), `GET /products/sitemap` (lightweight slug + `updated_at` index for `sitemap.xml`), `GET /catalog/facets` (category-aware brands + spec/price/rating/availability facets with disjunctive counts), `GET /products/:slug`, `GET /brands`, `GET /search/suggest`, `GET /banners`, `GET /merchandising/home`, `POST /products/:id/reviews` | Public (signed-in for reviews); public GETs send `Cache-Control` for Vercel's CDN |
 | Cart | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:id`, `DELETE /cart` | Signed-in |
-| Checkout & payments | `POST /checkout` (Cash on Delivery or online + delivery zone), `POST /payments/webhook/stripe` (signed), `POST /orders/:id/pay` (resume or recreate PaymentIntent), `POST /orders/:id/sync-payment`, `POST /orders/:id/cancel` (cancels open intent / refunds paid order) | Signed-in / Stripe |
-| Orders | `GET /orders`, `GET /orders/:id`, `GET /orders/:id/invoice` (PDF) | Owner or team |
+| Checkout & payments | `POST /checkout` (Cash on Delivery or online + delivery zone; honours the `Idempotency-Key` header and replays the same order with payment resumed on retry), `POST /payments/webhook/stripe` (signed; `payment_intent.succeeded` / `payment_intent.payment_failed` / `charge.refunded` with `webhook_events` dedupe), `POST /orders/:id/pay` (resume or recreate PaymentIntent; allowed for `unpaid` and `failed` orders), `POST /orders/:id/sync-payment`, `POST /orders/:id/cancel` (cancels open intent / refunds paid order and records the refund ledger row) | Signed-in / Stripe |
+| Orders | `GET /orders` (hydrated in fixed queries, no N+1), `GET /orders/:id` (events, returns, refunds, refundable balance), `GET /orders/:id/invoice` (PDF), `POST /orders/:id/returns` (delivered items; `403`/`409` on not delivered / open request / limit) | Owner or team (team sees internal notes) |
 | Build Advisor | `POST /builds/extract` (rate-limited), `POST /builds`, `GET /me/builds`, `GET /builds/:slug`, `PATCH/DELETE /builds/:id`, `POST /builds/:id/duplicate`, `POST /builds/:id/swap-options`, `POST /builds/:id/swap`, `POST /builds/:id/add-to-cart` | Public share pages; owner for mutations |
 | Manual PC Builder | `POST /builds/check` (live C1-C12 + wattage + missing parts; `ram`/`storage` accept a UUID or ordered UUID[] up to 4), `POST /builds/parts` (compatible candidate chooser with spec facets; `mode: replace\|add` + `slotIndex` for extra RAM/storage), `POST /builds/manual` (save a verified manual build with `build_items.position`) | Public check/parts; signed-in to save |
 | Admin — team | `GET/POST /admin/users`, `PATCH /admin/users/:id`, `POST /admin/users/:id/reset-password` | Admin |
 | Admin — catalog & merchandising | `GET /admin/products`, `GET/PATCH /admin/products/:id`, `GET/POST/PATCH/DELETE /admin/banners`, `GET /admin/stats` | Manager, admin |
-| Admin — fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status`, `GET /admin/orders` | Staff, manager, admin |
+| Admin — fulfilment | `GET /admin/fulfilment`, `PATCH /admin/fulfilment/:id/status`, `GET /admin/orders`, `GET /admin/orders/:id` (buyer + internal events + refunds), `POST /admin/orders/:id/refunds` (partial/full, item-based or amount), `POST /admin/orders/:id/notes` (internal), `GET /admin/returns`, `PATCH /admin/returns/:id` (`approve` / `reject` / `receive` / `refund` / `cancel`) | Staff, manager, admin |
 
 ## AI Build Advisor & RigCheck
 
@@ -374,7 +375,7 @@ The eval includes vague requests, an impossible ৳5,000 gaming budget, "1.5 lak
 ```bash
 pnpm typecheck                         # shared + api + web (TypeScript strict)
 pnpm lint                              # ESLint for apps/web
-pnpm test                              # Vitest: 50 tests (RigCheck/builder, facets, OAuth, API errors, mock eval gate)
+pnpm test                              # Vitest: 63 tests (RigCheck/builder, facets, OAuth, API errors, order/refund helpers, mock eval gate)
 pnpm build                             # shared → api → web production builds
 pnpm --filter @rigbd/api eval:ai       # 30-scenario live intent-extraction eval
 pnpm --filter @rigbd/api seed:merch    # idempotent banners / offers / category copy seed
@@ -383,7 +384,7 @@ $env:ALLOW_DEMO_SEED='true'; pnpm --filter @rigbd/api seed:team   # explicit dem
 
 - **CI** (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests and a production build on every push and pull request; `codeql.yml` runs CodeQL `security-extended` analysis for JavaScript/TypeScript on pushes, PRs and weekly.
 - **Dependencies & repo security** — Vitest 5.1.2 with **0 open Dependabot alerts**; GitHub secret scanning + push protection, Dependabot security updates and private vulnerability reporting are enabled. `production` is protected (required `typecheck-build`, no force-push/deletion, enforced for admins).
-- **Unit tests** cover every RigCheck rule (C1–C12), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder, an offline mock-eval gate, Google OAuth state/redirect helpers, catalog facet parsing/matching/disjunctive counts and API error sanitisation/request ids — 50 tests across `apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`, `apps/api/src/google-oauth.test.ts`, `apps/api/src/catalog-facets.test.ts` and `apps/api/src/http.test.ts`.
+- **Unit tests** cover every RigCheck rule (C1–C12, plus multi-RAM/storage kit type and M.2/SATA slot counting), partial builds, wattage/PSU targets, chooser compatibility annotations, part descriptions, the deterministic builder, an offline mock-eval gate, Google OAuth state/redirect helpers, catalog facet parsing/matching/disjunctive counts, API error sanitisation/request ids and order refund/return-workflow helpers — 63 tests across `apps/api/src/builds/rigcheck.test.ts`, `apps/api/src/ai/eval.mock.test.ts`, `apps/api/src/google-oauth.test.ts`, `apps/api/src/catalog-facets.test.ts`, `apps/api/src/http.test.ts` and `apps/api/src/orders-helpers.test.ts`.
 - **API & E2E verification** — endpoint suites cover COD/zone/online payments, the builder (39 checks) and catalog facets/filters (37 Playwright checks across desktop + 375 px mobile); Playwright runs cover the full builder journey, auth pages/toasts and the catalog filter flows at 1280 px and 375 px.
 - **AI eval** runs against the real model and regenerates `docs/ai-evaluation.md`.
 - **Release verification** includes API smoke suites for COD/zone/online-payment flows and Playwright checks across storefront, checkout, order pages, invoice downloads, admin and role guards; smoke checks are run against the production deployment after every release.
@@ -409,11 +410,11 @@ $env:ALLOW_DEMO_SEED='true'; pnpm --filter @rigbd/api seed:team   # explicit dem
 
 ## Roadmap
 
-**Overall blueprint completion: ~85%** (weighted by core scope; see the scorecard in [`ROADMAP.md`](ROADMAP.md)). The prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
+**Overall blueprint completion: ~86%** (weighted by core scope; see the scorecard in [`ROADMAP.md`](ROADMAP.md)). The prioritized backlog with acceptance criteria lives in [`ROADMAP.md`](ROADMAP.md).
 
 | Horizon | Focus |
 |---|---|
-| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening, **invocation reduction** (Next Data Cache, CDN cache headers, static-ISR sitemap via lightweight product index), production-only Vercel deploys (previews disabled), **documentation overhaul** (architecture, blueprint, roadmap, demo script, data sources, prompt library), **Wave 1 hardening** (nonce CSP + security headers, restricted image hosts, request ids + sanitized API errors, verified-purchase reviews, `ALLOW_DEMO_SEED` guard, CodeQL, protected `production`) |
+| ✅ Shipped | Single-vendor roles + team console, **Google OAuth** (login + register), storefront redesign v2 + 3D hero + Spec Bench, **catalog v3 category-aware facets**, Sonner toasts, AI Build Advisor, zone delivery + Cash on Delivery, checkout v2, orders/order detail v2, PDF invoices, Pay now retry, Stripe hardening, **Manual PC Builder + Build Advisor v2** (part chooser, live C1–C12 RigCheck, wattage/PSU, drafts, save/share/remix, My builds, prompt v2, structured outputs, rate limits, eval v2), **SEO** (`robots.txt`, `sitemap.xml` 1,679 URLs, JSON-LD, OG/Twitter, canonicals, noindex private pages), public-repo security hardening, **invocation reduction** (Next Data Cache, CDN cache headers, static-ISR sitemap via lightweight product index), production-only Vercel deploys (previews disabled), **documentation overhaul** (architecture, blueprint, roadmap, demo script, data sources, prompt library), **Wave 1 hardening** (nonce CSP + security headers, restricted image hosts, request ids + sanitized API errors, verified-purchase reviews, `ALLOW_DEMO_SEED` guard, CodeQL, protected `production`), **PC Builder multi-RAM/storage** (up to 4 kits/drives, `build_items.position`, slot-aware RigCheck), **Wave 2A commerce** (checkout idempotency, failed/pending payment states, dated order events, N+1 fix, returns/RMA queue, partial refunds + refund ledger, webhook failed/refunded + dedupe) |
 | 🔜 Next | Returns/RMA + staff partial refunds, dated order events, checkout idempotency, 3DS states; ops depth (audit log, permissions map, categories/spec CRUD, reviews moderation, product edit + image uploads, password reset); CI integration + Playwright suites; trust pages + account center; Google Search Console submission, demo video + slides, portfolio pack, licensed image migration |
 | 🧭 Then | Messaging/support inbox, price history/alerts, compare tray, wishlist, community build gallery, analytics, observability, scale hardening |
 
