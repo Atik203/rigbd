@@ -74,7 +74,7 @@ rewritten to `/api`).
 |---|---|
 | `routes.ts` | Versioned REST endpoints under `/api/v1` — auth, profile/addresses, catalog, facets, cart, checkout, orders, builds, admin; `ok()` / `fail()` envelope, Zod validation, `cachePublic()` helper |
 | `http.ts` | `requestContext` middleware: generates a UUID per request, echoes it as `x-request-id`, exposes `requestIdOf(res)` for logs/errors |
-| `index.ts` | `x-powered-by` off, request context, helmet, strict CORS, Stripe webhook (raw body), `express.json({ limit: "100kb" })`, `errorHandler` |
+| `index.ts` | `trust proxy` = 1 (Vercel forward hop, so `req.ip` is the client IP), `x-powered-by` off, request context, helmet, strict CORS, Stripe webhook (raw body), `express.json({ limit: "100kb" })`, `errorHandler` |
 | `auth.ts` | bcrypt hashing (cost 12), JWT issue/verify, httpOnly cookie, `requireAuth` / `requireRole` (reloads `role` + `is_active` from DB every request) |
 | `google-oauth.ts` | Authorization Code flow helpers: signed state JWT (10 min), nonce cookie, redirect URI, safe `next` path |
 | `db.ts` | postgres.js client (`max: 1`) + `serializeSql()` queue for Supavisor's transaction pooler |
@@ -86,7 +86,6 @@ rewritten to `/api`).
 | `payments.ts` | Stripe PaymentIntent create/resume, signed webhook (`payment_intent.succeeded` / `payment_intent.payment_failed` / `charge.refunded`) with `webhook_events` dedupe, 10 s timeout + 1 retry, reconcile, full/partial refunds (`refundStripeAmount` with idempotency key), cancel, mock provider; production fails closed |
 | `order-events.ts` | `recordOrderEvent(db, …)` best-effort dated history writer (customer-visible or internal notes) used inside order transactions |
 | `orders-helpers.ts` | Pure helpers: return-workflow transitions, BDT rounding, refundable balance, over-refund check, default return refund (unit-tested) |
-| `rate-limit.ts` | `express-rate-limit` buckets keyed by signed-in user: 20 return requests / 10 min (`POST /orders/:id/returns`), 120 team order actions / min (`/admin/returns*`, `/admin/orders/:id*`); `429 RATE_LIMITED` + `RateLimit-*` / `Retry-After` headers |
 | `invoice.ts` | A4 PDF invoice with `pdf-lib` (amounts labelled `BDT`) |
 | `seed/*` | Catalog seed, merch seed, team seed, cleanup scripts — passwords read from `DEMO_*_PASSWORD` env; `seed` and `seed:team` call `assertDemoSeedAllowed()` (`guard.ts`) and refuse unless `ALLOW_DEMO_SEED=true` |
 
@@ -367,8 +366,10 @@ tag-based. Web functions default to `iad1` while the API is pinned to `sin1`.
   internal staff notes never reach customer responses.
 - **Rate limiting:** AI extraction is DB-backed per user (10 / 10 min, 60 / day);
   the Wave 2A customer return and team order/returns/refund/notes endpoints use
-  `express-rate-limit` per account (in-memory per serverless instance, 20 return
-  requests / 10 min, 120 team actions / min).
+  `express-rate-limit` per client IP, installed **before** auth so the
+  authorization lookup is covered too (in-memory per serverless instance: 20
+  return requests / 10 min, 120 team actions / min; `429 RATE_LIMITED` with
+  `RateLimit-*` / `Retry-After` headers).
 - **Known gaps:** no login/register/public-endpoint rate limiting beyond AI
   extraction and the Wave 2A return/refund endpoints (a shared store is still
   needed for strict global limits); no forgot/reset password; no audit log for

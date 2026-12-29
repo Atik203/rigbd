@@ -118,7 +118,6 @@ apps/api/            Express 4 + TS on Vercel serverless (sin1)
   src/payments.ts    Stripe + COD provider, signed webhook + event dedupe, reconcile, refunds
   src/order-events.ts   recordOrderEvent() dated order history writer
   src/orders-helpers.ts pure return-workflow + refund money helpers (tested)
-  src/rate-limit.ts  express-rate-limit buckets for return/refund/notes routes
   src/invoice.ts     pdf-lib invoice
   src/google-oauth.ts OAuth helpers
   src/seed/          catalog, merch, team seeds (env-driven passwords; guard.ts ALLOW_DEMO_SEED)
@@ -189,10 +188,12 @@ docs/                ARCHITECTURE.md, PROJECT_BLUEPRINT.md, PROMPTS.md, ai-evalu
   `loadOrder()` hydrate orders in a fixed number of queries; don't reintroduce
   per-order loops.
 - **Rate limiting:** new DB-backed authenticated routes must use a CodeQL-recognized
-  limiter (`express-rate-limit`, see `rate-limit.ts` — 20 return requests / 10 min
-  per customer, 120 team order actions / min per staff account), otherwise the PR
-  CodeQL check fails on `js/missing-rate-limiting`. Existing legacy routes still
-  have baseline alerts (Wave 2B).
+  limiter (`express-rate-limit` called directly in `routes.ts` **before**
+  `requireAuth`/`requireRole` so the auth lookup is covered too — e.g.
+  `returnRequestLimiter` 20 / 10 min, `teamOrderActionLimiter` 120 / min per
+  client IP; `index.ts` sets `trust proxy` = 1), otherwise the PR CodeQL check
+  fails on `js/missing-rate-limiting`. Existing legacy routes still have
+  baseline alerts (Wave 2B).
 - **AI:** `gpt-6-luna` via raw `fetch`; send `max_completion_tokens` and omit
   fixed `temperature` for modern model families. `LLM_PROVIDER=mock` for
   dev/CI. Model and prompt version are attributed server-side; never trust

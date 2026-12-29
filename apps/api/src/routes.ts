@@ -11,6 +11,7 @@ import {
   type ApiResult,
 } from "@rigbd/shared";
 import type { Express, NextFunction, Request, Response } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 
 import { AUTH_COOKIE, type AuthRequest, clearAuthCookie, hashPassword, requireAuth, requireRole, setAuthCookie, signToken, verifyPassword } from "./auth";
@@ -23,7 +24,6 @@ import {
 import { getDb } from "./db";
 import { requestIdOf } from "./http";
 import { recordOrderEvent } from "./order-events";
-import { returnRequestLimiter, teamOrderActionLimiter } from "./rate-limit";
 import {
   canReturnAction,
   defaultReturnRefund,
@@ -83,6 +83,37 @@ import {
   verifyOAuthState,
   type GoogleProfile,
 } from "./google-oauth";
+
+// Rate limiters for the Wave 2A return/refund/staff-order endpoints. They run
+// before auth so the authorization lookup is covered too, and are keyed by the
+// client IP (index.ts sets `trust proxy` = 1 for the Vercel proxy).
+const ipRateKey = (req: Request) => ipKeyGenerator(req.ip ?? "127.0.0.1");
+
+/** Customer return requests: 20 per 10 minutes per client IP. */
+const returnRequestLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: ipRateKey,
+  message: {
+    ok: false,
+    error: { code: "RATE_LIMITED", message: "Too many return requests. Please wait a few minutes and try again." },
+  },
+});
+
+/** Team order/returns/refund/notes endpoints: 120 requests per minute per client IP. */
+const teamOrderActionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: ipRateKey,
+  message: {
+    ok: false,
+    error: { code: "RATE_LIMITED", message: "Too many requests. Please slow down and try again shortly." },
+  },
+});
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbRow = Record<string, any>;
@@ -1701,7 +1732,7 @@ export function registerRoutes(app: Express): void {
   }
 
   // Customer requests a return for a delivered item.
-  app.post("/api/v1/orders/:id/returns", requireAuth, returnRequestLimiter, wrap(async (req, res) => {
+  app.post("/api/v1/orders/:id/returns", returnRequestLimiter, requireAuth, wrap(async (req, res) => {
     const input = parse(
       z.object({
         orderItemId: z.string().uuid(),
@@ -1762,7 +1793,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff queue of return requests.
-  app.get("/api/v1/admin/returns", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
+  app.get("/api/v1/admin/returns", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
     const allowed = ["requested", "approved", "rejected", "received", "refunded", "cancelled"];
     const status = typeof req.query.status === "string" && allowed.includes(req.query.status) ? req.query.status : null;
     const base = sql`
@@ -1781,7 +1812,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff processes a return: approve / reject / receive / refund / cancel.
-  app.patch("/api/v1/admin/returns/:id", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
+  app.patch("/api/v1/admin/returns/:id", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
     const input = parse(
       z.object({
         action: z.enum(["approve", "reject", "receive", "refund", "cancel"]),
@@ -1873,7 +1904,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff view of one order (buyer, internal events, returns, refunds).
-  app.get("/api/v1/admin/orders/:id", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
+  app.get("/api/v1/admin/orders/:id", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
     const order = await loadOrder(req.params.id, { events: true, includeInternal: true });
     if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");
     const [buyer] = (await sql`select id, name, email, phone from users where id = ${order.user_id}`) as unknown as DbRow[];
@@ -1881,7 +1912,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Staff partial (or full) refund without a return request; item-based amounts default to price × quantity.
-  app.post("/api/v1/admin/orders/:id/refunds", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
+  app.post("/api/v1/admin/orders/:id/refunds", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
     const input = parse(
       z.object({
         orderItemId: z.string().uuid().optional(),
@@ -1924,7 +1955,7 @@ export function registerRoutes(app: Express): void {
   }));
 
   // Internal staff note on an order (visible to the team only).
-  app.post("/api/v1/admin/orders/:id/notes", requireRole("admin", "manager", "staff"), teamOrderActionLimiter, wrap(async (req, res) => {
+  app.post("/api/v1/admin/orders/:id/notes", teamOrderActionLimiter, requireRole("admin", "manager", "staff"), wrap(async (req, res) => {
     const input = parse(z.object({ note: z.string().trim().min(1).max(1000) }), req.body);
     const [order] = (await sql`select id from orders where id = ${req.params.id}`) as unknown as DbRow[];
     if (!order) return fail(res, 404, "NOT_FOUND", "Order not found");
