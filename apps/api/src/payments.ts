@@ -3,6 +3,7 @@ import Stripe from "stripe";
 
 import { getDb } from "./db";
 import { requestIdOf } from "./http";
+import { recordOrderEvent } from "./order-events";
 
 export type PaymentMode = "stripe" | "mock";
 
@@ -21,7 +22,9 @@ export function paymentMode(): PaymentMode {
 function stripeClient(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("STRIPE_SECRET_KEY is not set");
-  return new Stripe(key);
+  // Explicit timeout + one retry: a hung Stripe call must never hold the
+  // serverless function (maxDuration 30 s) or the serialized DB queue open.
+  return new Stripe(key, { timeout: 10_000, maxNetworkRetries: 1 });
 }
 
 export interface PaymentIntentResult {
@@ -69,12 +72,15 @@ export async function confirmOrderPaid(orderId: string): Promise<boolean> {
   const sql = getDb();
   const rows = await sql`
     update orders set payment_status = 'paid', paid_at = now()
-    where id = ${orderId} and payment_status = 'unpaid'
+    where id = ${orderId} and payment_status in ('unpaid', 'failed')
       and exists (
         select 1 from sub_orders so where so.order_id = orders.id and so.status <> 'cancelled'
       )
     returning id`;
-  if (rows.length) return true;
+  if (rows.length) {
+    await recordOrderEvent(sql, { orderId, type: "payment_paid", message: "Payment received." });
+    return true;
+  }
   const [existing] = await sql`select payment_status from orders where id = ${orderId}`;
   return existing?.payment_status === "paid";
 }
@@ -96,6 +102,28 @@ export async function refundStripePayment(paymentRef: string | null | undefined)
     throw new Error("No Stripe payment reference on this order");
   }
   await stripeClient().refunds.create({ payment_intent: paymentRef });
+}
+
+/**
+ * Refund part (or all) of a paid Stripe PaymentIntent. `amountBdt` is in BDT
+ * and converted to poisha; the optional idempotency key lets retries reuse a
+ * single Stripe refund. Returns the Stripe refund id. Throws on rejection.
+ */
+export async function refundStripeAmount(
+  paymentRef: string | null | undefined,
+  amountBdt: number,
+  idempotencyKey?: string,
+): Promise<string> {
+  if (!paymentRef || !paymentRef.startsWith("pi_")) {
+    throw new Error("No Stripe payment reference on this order");
+  }
+  const amount = Math.round(amountBdt * 100);
+  if (!(amount > 0)) throw new Error("Refund amount must be positive");
+  const refund = await stripeClient().refunds.create(
+    { payment_intent: paymentRef, amount },
+    idempotencyKey ? { idempotencyKey } : undefined,
+  );
+  return refund.id;
 }
 
 export interface ResumePaymentResult extends PaymentIntentResult {
@@ -219,12 +247,28 @@ export function registerStripeWebhook(app: Express): void {
         res.status(400).json({ ok: false, error: { code: "INVALID_SIGNATURE", message: "Invalid webhook signature" } });
         return;
       }
+      const sql = getDb();
+      const requestId = requestIdOf(res);
+      // Delivery dedupe: Stripe retries events; process each event id once.
+      try {
+        const [seen] = await sql`
+          insert into webhook_events (event_id, provider, type) values (${event.id}, 'stripe', ${event.type})
+          on conflict (event_id) do nothing
+          returning event_id`;
+        if (!seen) {
+          res.json({ received: true, duplicate: true });
+          return;
+        }
+      } catch (err) {
+        console.error(`[${requestId}] Stripe webhook dedupe write failed:`, (err as Error).message);
+        res.status(500).json({ ok: false, error: { code: "WEBHOOK_FAILED", message: "Webhook handling failed" } });
+        return;
+      }
       try {
         if (event.type === "payment_intent.succeeded") {
           const pi = event.data.object as Stripe.PaymentIntent;
           const orderId = pi.metadata?.order_id;
           if (orderId) {
-            const sql = getDb();
             const [order] = await sql`
               select id, payment_ref, total, payment_status from orders where id = ${orderId}`;
             const expectedAmount = order ? Math.round(Number(order.total) * 100) : -1;
@@ -235,10 +279,50 @@ export function registerStripeWebhook(app: Express): void {
               pi.currency === "bdt";
             if (matches) await confirmOrderPaid(orderId);
           }
+        } else if (event.type === "payment_intent.payment_failed") {
+          const pi = event.data.object as Stripe.PaymentIntent;
+          const orderId = pi.metadata?.order_id;
+          if (orderId) {
+            const [order] = await sql`
+              select id, payment_ref, payment_status from orders where id = ${orderId}`;
+            if (order && order.payment_ref === pi.id && order.payment_status === "unpaid") {
+              await sql`update orders set payment_status = 'failed' where id = ${orderId} and payment_status = 'unpaid'`;
+              await recordOrderEvent(sql, {
+                orderId,
+                type: "payment_failed",
+                message: "Card payment attempt failed — you can try again from the order page.",
+                metadata: { payment_intent: pi.id, reason: pi.last_payment_error?.code ?? null },
+              });
+            }
+          }
+        } else if (event.type === "charge.refunded") {
+          const charge = event.data.object as Stripe.Charge;
+          const pi = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
+          if (pi) {
+            const [order] = await sql`select id, total, payment_status from orders where payment_ref = ${pi} limit 1`;
+            if (order) {
+              const refundedCents = Number(charge.amount_refunded ?? 0);
+              const expected = Math.round(Number(order.total) * 100);
+              const fully = charge.refunded === true || refundedCents >= expected;
+              await recordOrderEvent(sql, {
+                orderId: String(order.id),
+                type: "charge_refunded",
+                visibility: "internal",
+                message: fully
+                  ? "Stripe reports this payment as fully refunded."
+                  : "Stripe reports a partial refund on this payment.",
+                metadata: { amount_refunded_cents: refundedCents, fully },
+              });
+              if (fully && order.payment_status === "paid") {
+                await sql`update orders set payment_status = 'refunded' where id = ${order.id} and payment_status = 'paid'`;
+              }
+            }
+          }
         }
       } catch (err) {
-        // Return 500 so Stripe retries delivery instead of silently losing the event.
-        console.error(`[${requestIdOf(res)}] Stripe webhook handling failed:`, (err as Error).message);
+        // Return 500 so Stripe retries delivery; drop the dedupe row so the retry is processed.
+        await sql`delete from webhook_events where event_id = ${event.id}`.catch(() => null);
+        console.error(`[${requestId}] Stripe webhook handling failed:`, (err as Error).message);
         res.status(500).json({ ok: false, error: { code: "WEBHOOK_FAILED", message: "Webhook handling failed" } });
         return;
       }
