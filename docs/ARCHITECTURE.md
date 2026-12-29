@@ -91,8 +91,9 @@ All responses use `{ "ok": true, "data": … }` or
 `{ "ok": false, "error": { "code", "message" } }` and carry `x-request-id`.
 `errorHandler` maps Zod failures to 400 `VALIDATION_ERROR`, keeps intentional
 4xx `apiError` messages (with `requestId`), and for any other error logs
-`[requestId] METHOD path` plus the full error server-side while returning a
-generic 500 `INTERNAL_ERROR` with `requestId`. Raw database, Stripe or provider
+`[requestId] request failed` plus the full error server-side (never
+interpolating the user-controlled method/path into the log format string) while
+returning a generic 500 `INTERNAL_ERROR` with `requestId`. Raw database, Stripe or provider
 messages never reach clients (webhook signature errors, payment-start and
 refund failures are logged with the request id and returned as generic text).
 

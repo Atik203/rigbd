@@ -2,8 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { requestIdOf } from "./http";
-import { errorHandler } from "./index";
+import { errorHandler, requestIdOf } from "./http";
 
 function mockRes(requestId = "req-1") {
   const res = {
@@ -35,7 +34,7 @@ describe("API error boundary", () => {
     expect(res.body.error.message).toBe("Something went wrong. Please try again.");
     expect(res.body.error.requestId).toBe("req-500");
     expect(JSON.stringify(res.body)).not.toContain("secret");
-    expect(spy).toHaveBeenCalledWith("[req-500] GET /api/v1/example failed:", expect.any(Error));
+    expect(spy).toHaveBeenCalledWith("[req-500] request failed:", expect.any(Error));
     spy.mockRestore();
   });
 
