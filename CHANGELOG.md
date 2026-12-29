@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/) once released.
 
 ## [Unreleased]
 
+### Fixed - Product photos bypass the exhausted Vercel image-optimization quota (2026-12-30)
+
+- **Production `/_next/image` returned `402 OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED`** (Hobby source-image quota exhausted by 1,600+ hotlinked catalog photos), so product cards fell back to the placeholder. `ProductImage` now sets `unoptimized` for hotlinked retailer URLs (the browser loads them directly; CSP `img-src https:` already allows them) while same-origin and future licensed `*.supabase.co` assets keep `next/image` optimization. Verified live after deploy: `/_next/image` 402 responses are gone; product photos load directly from retailer CDNs where available and fall back to the branded placeholder otherwise.
+
 ### Added - Manual PC Builder: additional RAM kits & storage drives (2026-12-30)
 
 - **Multiple RAM / storage entries in PC Builder** - the Memory (RAM) and Storage slots now accept up to 4 parts each (`MAX_MULTI = 4`). Each slot shows its primary card plus an indented card per additional kit/drive with **Change** and **Remove**, and an **Add another memory kit** / **Add another storage drive** button with an `n of 4` hint. Removing the primary promotes the next entry; add mode opens the same chooser with "Additional memory kit / storage drive" and appends the pick. The shareable `?parts=` query switches to a keyed form (`processor:<id>,ram:<id>,ram:<id>,…`) only when extras exist; legacy positional queries and old drafts still parse.
