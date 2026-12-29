@@ -52,7 +52,7 @@ import {
   SLOT_ORDER,
   totalOf,
   validateBuild,
-  withCategoryList,
+  withPrimaryPart,
   type BuildParts,
   type PartProduct,
 } from "./builds/rigcheck";
@@ -2131,9 +2131,7 @@ export function registerRoutes(app: Express): void {
       const cand = productLike(row);
       if (current && cand.id === current.id) continue;
       // Manual builds can carry extra RAM kits / drives: swapping replaces only the primary part.
-      const trial = isMultiCategory(input.category)
-        ? withCategoryList(parts, input.category, [cand, ...currentList.slice(1)])
-        : { ...parts, [input.category]: cand };
+      const trial = withPrimaryPart(parts, input.category, cand);
       // Physical compatibility only here; budget impact is surfaced separately so the
       // UI can explain why a pricier swap is not selectable.
       const check = validateBuild(trial, { requireGpu: gpuRequired(build), budgetBdt: null });
@@ -2177,11 +2175,8 @@ export function registerRoutes(app: Express): void {
     }
     const cand = productLike(row);
     const parts = buildParts(build);
-    const currentList = listCategory(parts, input.category);
     const intent = (build.intent ?? {}) as { budgetBdt?: number | null };
-    const trial = isMultiCategory(input.category)
-      ? withCategoryList(parts, input.category, [cand, ...currentList.slice(1)])
-      : { ...parts, [input.category]: cand };
+    const trial = withPrimaryPart(parts, input.category, cand);
     const totalAfter = totalOf(trial);
     const budget = intent.budgetBdt ?? null;
     if (budget != null && totalAfter > budget) {

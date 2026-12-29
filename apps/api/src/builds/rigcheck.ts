@@ -72,6 +72,35 @@ export function withCategoryList(parts: BuildParts, category: "ram" | "storage",
   return next;
 }
 
+/**
+ * Copy of `parts` with the primary part of `category` replaced. Uses static
+ * keys only (no dynamic property writes) so the category string can never be
+ * used for prototype/property injection. For RAM/storage the extra kits/drives
+ * are kept.
+ */
+export function withPrimaryPart(parts: BuildParts, category: string, candidate: PartProduct): BuildParts {
+  switch (category) {
+    case "processor":
+      return { ...parts, processor: candidate };
+    case "motherboard":
+      return { ...parts, motherboard: candidate };
+    case "ram":
+      return withCategoryList(parts, "ram", [candidate, ...listCategory(parts, "ram").slice(1)]);
+    case "storage":
+      return withCategoryList(parts, "storage", [candidate, ...listCategory(parts, "storage").slice(1)]);
+    case "graphics-card":
+      return { ...parts, "graphics-card": candidate };
+    case "psu":
+      return { ...parts, psu: candidate };
+    case "case":
+      return { ...parts, case: candidate };
+    case "cooler":
+      return { ...parts, cooler: candidate };
+    default:
+      return parts;
+  }
+}
+
 /** Flat list of every selected part, including additional RAM kits and storage drives. */
 export function allSelectedParts(parts: BuildParts): PartProduct[] {
   const out: PartProduct[] = [];
@@ -682,7 +711,7 @@ export function candidateCompatibility(
       trialParts = withCategoryList(parts, category, next);
     }
   } else {
-    trialParts = { ...parts, [category]: candidate };
+    trialParts = withPrimaryPart(parts, category, candidate);
   }
   const trial = checkBuildDetailed(trialParts, { requireGpu, budgetBdt: null });
   const reasons = trial.checks
