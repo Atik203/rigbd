@@ -9,6 +9,7 @@ import "../env";
 import bcrypt from "bcryptjs";
 
 import { getDb } from "../db";
+import { assertDemoSeedAllowed } from "./guard";
 
 function demoPassword(key: string): string {
   const value = process.env[key]?.trim();
@@ -17,6 +18,8 @@ function demoPassword(key: string): string {
   }
   return value;
 }
+
+assertDemoSeedAllowed("seed:team");
 
 const TEAM = [
   {

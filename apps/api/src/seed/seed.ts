@@ -8,6 +8,7 @@ import bcrypt from "bcryptjs";
 import { hashPassword } from "../auth";
 import { getDb } from "../db";
 import { env } from "../env";
+import { assertDemoSeedAllowed } from "./guard";
 import { seedMerchandising } from "./merchandising";
 
 /**
@@ -66,6 +67,7 @@ function hashOf(s: string): number {
 }
 
 async function main(): Promise<void> {
+  assertDemoSeedAllowed("seed");
   const sql = getDb();
   const root = resolve(__dirname, "../../../..");
   const catalogPath = resolve(root, "research/raw/seed_catalog_v3.json");

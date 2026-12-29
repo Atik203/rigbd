@@ -2,6 +2,7 @@ import express, { type Express, type Request, type Response } from "express";
 import Stripe from "stripe";
 
 import { getDb } from "./db";
+import { requestIdOf } from "./http";
 
 export type PaymentMode = "stripe" | "mock";
 
@@ -203,7 +204,7 @@ export function registerStripeWebhook(app: Express): void {
     async (req: Request, res: Response) => {
       const secret = process.env.STRIPE_WEBHOOK_SECRET;
       if (!secret) {
-        res.status(400).json({ ok: false, error: { code: "WEBHOOK_NOT_CONFIGURED", message: "Stripe webhook secret is not set" } });
+        res.status(400).json({ ok: false, error: { code: "WEBHOOK_NOT_CONFIGURED", message: "Webhook is not configured" } });
         return;
       }
       let event: Stripe.Event;
@@ -214,7 +215,8 @@ export function registerStripeWebhook(app: Express): void {
           secret,
         );
       } catch (err) {
-        res.status(400).json({ ok: false, error: { code: "INVALID_SIGNATURE", message: (err as Error).message } });
+        console.error(`[${requestIdOf(res)}] Stripe webhook signature verification failed:`, (err as Error).message);
+        res.status(400).json({ ok: false, error: { code: "INVALID_SIGNATURE", message: "Invalid webhook signature" } });
         return;
       }
       try {
@@ -236,7 +238,7 @@ export function registerStripeWebhook(app: Express): void {
         }
       } catch (err) {
         // Return 500 so Stripe retries delivery instead of silently losing the event.
-        console.error("Stripe webhook handling failed:", (err as Error).message);
+        console.error(`[${requestIdOf(res)}] Stripe webhook handling failed:`, (err as Error).message);
         res.status(500).json({ ok: false, error: { code: "WEBHOOK_FAILED", message: "Webhook handling failed" } });
         return;
       }

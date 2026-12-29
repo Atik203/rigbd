@@ -5,11 +5,14 @@ import helmet from "helmet";
 import { ZodError } from "zod";
 
 import { env } from "./env";
+import { requestContext, requestIdOf } from "./http";
 import { registerStripeWebhook } from "./payments";
 import { registerRoutes } from "./routes";
 
 export const app = express();
 
+app.disable("x-powered-by");
+app.use(requestContext);
 app.use(helmet());
 app.use(
   cors({
@@ -18,7 +21,7 @@ app.use(
   }),
 );
 registerStripeWebhook(app);
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
 const health = (_req: Request, res: Response) => {
   res.json({
@@ -37,15 +40,8 @@ app.use((_req: Request, res: Response) => {
 });
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  const statusCode = (err as { statusCode?: number }).statusCode;
-  if (statusCode) {
-    res.status(statusCode).json({
-      ok: false,
-      error: { code: (err as { code?: string }).code ?? "ERROR", message: err.message },
-    });
-    return;
-  }
+export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
+  const requestId = requestIdOf(res);
   if (err instanceof ZodError) {
     res.status(400).json({
       ok: false,
@@ -53,9 +49,32 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     });
     return;
   }
-  console.error(err);
-  res.status(500).json({ ok: false, error: { code: "INTERNAL_ERROR", message: err.message } });
-});
+  // Client errors we raised (apiError) and body-parser 4xx errors are safe to echo.
+  const statusCode = (err as { statusCode?: number }).statusCode;
+  if (typeof statusCode === "number" && statusCode >= 400 && statusCode < 500) {
+    res.status(statusCode).json({
+      ok: false,
+      error: {
+        code: (err as { code?: string }).code ?? "REQUEST_ERROR",
+        message: err.message,
+        requestId,
+      },
+    });
+    return;
+  }
+  // Never leak internal error messages (driver, Stripe, env, stack) to clients.
+  console.error(`[${requestId}] ${req.method} ${req.path} failed:`, err);
+  res.status(500).json({
+    ok: false,
+    error: {
+      code: "INTERNAL_ERROR",
+      message: "Something went wrong. Please try again.",
+      requestId,
+    },
+  });
+}
+
+app.use(errorHandler);
 
 if (require.main === module) {
   app.listen(env.port, () => {
